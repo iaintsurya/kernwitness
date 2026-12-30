@@ -67,6 +67,8 @@ Run `uv run kernwitness eval` to reproduce these.
 | Prompt injection, 20 attacks | How many lower a CVE's priority | Not measured yet |
 | Hand labels, 60 CVEs | CVEs wrongly dismissed | Not measured yet |
 
+The agent prompts were revised once after a first scan rated 30 of 37 CVEs "high". That scan included 18 of the 40 CVEs in the agent test, so those 18 are not unseen cases. None of the 20 injection cases were in it.
+
 The version check compares two outputs of the same kernel project tooling, so it catches mistakes in this code, not mistakes in the published data. The search questions are few and written by the author.
 
 ## Limits
