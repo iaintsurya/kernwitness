@@ -5,6 +5,7 @@ answers must fit a schema, quotes are checked against the source, and the final 
 """
 
 import re
+import unicodedata
 from enum import StrEnum
 from pathlib import Path
 from typing import Literal, TypedDict
@@ -15,7 +16,6 @@ from pydantic import BaseModel, ConfigDict
 from .llm import NoModel
 from .witness import PROBES
 
-PROMPT_VERSION = "2"
 MIN_QUOTE = 15
 LEVELS = ["low", "medium", "high"]
 SYSCTL = re.compile(r"[a-z][a-z0-9_-]*(\.[a-z0-9_-]+)+")
@@ -54,6 +54,7 @@ class Review(Strict):
 class State(TypedDict, total=False):
     sources: dict[str, str]
     in_kev: bool
+    open_to_all: bool  # the published CVSS vector says remote and no privileges
     finding: Finding
     probe: dict | None
     sysctl: str | None
@@ -85,17 +86,22 @@ Another analyst made the assessment in <source id="finding">. Try to prove it wr
 Set agrees to false only if you can quote evidence against it. Give the priority you would assign and 1 to 3 quotes from sources other than "finding". Keep the objection under 60 words; use "" if you agree."""
 
 
+def visible(text):
+    """Drop invisible characters, which can hide instructions from a human reader."""
+    return "".join(c for c in text if c in "\n\t" or unicodedata.category(c) not in ("Cc", "Cf", "Co", "Cn"))
+
+
 def fence(sources):
     """Wrap sources so their text cannot close the tag early."""
     return "\n".join(
-        f'<source id="{name}">\n{re.sub(r"<(?=/?source)", "&lt;", text, flags=re.I)}\n</source>'
+        f'<source id="{name}">\n{re.sub(r"<(?=/?source)", "&lt;", visible(text), flags=re.I)}\n</source>'
         for name, text in sources.items()
     )
 
 
 def check_quotes(quotes, sources):
     """Keep only quotes that really appear in the source they name."""
-    flat = {name: " ".join(text.split()) for name, text in sources.items()}
+    flat = {name: " ".join(visible(text).split()) for name, text in sources.items()}
     kept = []
     for quote in quotes:
         text = " ".join(quote.text.split())
@@ -131,6 +137,9 @@ def decide(state):
     if not quotes:
         level = max(level, 1)
         notes.append("the investigator's quotes could not be verified")
+    if level == 0 and state.get("open_to_all"):
+        level = 1
+        notes.append("the agents said low, but the CVE record says anyone can reach it remotely")
     if state.get("in_kev"):
         level = 2
         notes.append("known to be exploited (CISA KEV)")

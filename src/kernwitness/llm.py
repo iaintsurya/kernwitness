@@ -5,6 +5,7 @@ import json
 import os
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import openai
 
@@ -21,6 +22,14 @@ class NoModel(Exception):
     pass
 
 
+def check_url(url):
+    """The API key and prompts must not cross a network unencrypted."""
+    parts = urlsplit(url)
+    if parts.scheme != "https" and parts.hostname not in ("localhost", "127.0.0.1", "::1"):
+        raise NoModel(f"LLM_BASE_URL must start with https:// (got {parts.scheme or 'no scheme'})")
+    return url
+
+
 class LLM:
     def __init__(self, cache_dir, offline=False, log=None):
         self.cache_dir = Path(cache_dir)
@@ -29,7 +38,7 @@ class LLM:
         self.offline = offline or not self.key
         self.log = log
         self.client = None if self.offline else openai.OpenAI(
-            api_key=self.key, base_url=os.environ.get("LLM_BASE_URL", DEFAULT_URL), max_retries=0, timeout=120)
+            api_key=self.key, base_url=check_url(os.environ.get("LLM_BASE_URL", DEFAULT_URL)), max_retries=0, timeout=120)
 
     def ask(self, role, system, user, schema):
         """Return a validated `schema` instance."""
@@ -69,6 +78,8 @@ class LLM:
                     raise QuotaExhausted(f"daily quota used up; try again in {wait / 60:.0f} min") from error
                 time.sleep(wait + 1)
                 continue
+            except (openai.AuthenticationError, openai.PermissionDeniedError) as error:
+                raise NoModel("the model provider rejected the API key") from error
             return {
                 "content": response.choices[0].message.content or "",
                 "model": request["model"],

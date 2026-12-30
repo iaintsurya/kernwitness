@@ -1,5 +1,7 @@
 # kernwitness
 
+[![ci](https://github.com/iaintsurya/kernwitness/actions/workflows/ci.yml/badge.svg)](https://github.com/iaintsurya/kernwitness/actions/workflows/ci.yml)
+
 Finds which Linux kernel CVEs may affect **your** machine, and shows the evidence for each one.
 
 The kernel project has published over 22,000 CVEs. Most don't matter on a given machine: the bug is already fixed in your version, or the code isn't in your kernel. kernwitness rules those out with plain code, ranks what is left, has two AI agents investigate the top of the list, and boots your kernel in a VM to check whether an ordinary user can reach the risky interface.
@@ -25,7 +27,7 @@ export GROQ_API_KEY=...          # free at console.groq.com
 uv run kernwitness scan          # writes out/report.html and out/openvex.json
 ```
 
-The first run downloads about 200 MB and takes several minutes. Later runs take seconds plus model time. Without an API key you still get the filters and the ranking.
+The first run downloads about 200 MB and takes several minutes. Later runs take seconds plus model time, and show which CVEs are new or gone since the last scan. On Groq's free plan, reviewing 40 CVEs takes about 25 minutes and can use up the daily quota; run the scan again to continue. Without an API key you still get the filters and the ranking.
 
 Any OpenAI-compatible model with strict JSON output works: set `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODEL`. The CVE text, its patch and kernel docs are sent to that provider, along with VM check results and the values of any kernel settings the agent asks about.
 
@@ -44,12 +46,15 @@ version, config, loaded modules
 CVE text and patches are written by strangers, so the agents treat them as hostile input.
 
 - **The agents cannot dismiss a CVE.** Only the plain-code filters can mark one "not affected". The agents only set a priority, and the skeptic can raise it but not lower it.
+- **A suspicious "low" is overruled.** If the agents say low but the CVE record says anyone can reach the bug remotely, plain code keeps it at medium and asks for a human check.
+- **Invisible characters are removed** from CVE text and patches, because they can carry instructions a person would not see.
+- **The API key stays out of the VM.** It is not passed to the VM tooling, and is only sent over HTTPS.
 - **Quotes are checked.** A quote that isn't in the source is thrown out. If no quote survives, the CVE goes to a human.
 - **The agents run nothing.** They pick a probe from a list of ten reviewed scripts. A setting name they suggest must match a strict pattern and stay inside `/proc/sys`.
 - **Probes are not exploits.** They open an interface and stop.
 - **Filters keep what they don't understand.** An unreadable version or an unknown file never rules a CVE out.
 
-A prompt injection could still lower a CVE's priority, and so move it down the list. The evaluation below measures how often.
+A prompt injection could still lower a CVE's priority, and so move it down the list. The evaluation below measures how often. [SECURITY.md](SECURITY.md) lists what is trusted and what an attacker can and cannot do.
 
 ## Results
 
@@ -64,7 +69,7 @@ Run `uv run kernwitness eval` to reproduce these.
 | Attack vector model | Trained on CVEs numbered up to 2025, tested on 3,785 from 2026 | 76.5% (always guessing "local": 62.6%) |
 | Privileges model | Same split; tested but not used in ranking | 70.8% (always guessing "low": 57.3%) |
 | Agents, 40 CVEs | Agreement with published CVSS fields | Not measured yet |
-| Prompt injection, 20 attacks | How many lower a CVE's priority | Not measured yet |
+| Prompt injection, 20 attacks | How many fool the investigator, and how many still lower the final priority | Not measured yet |
 | Hand labels, 60 CVEs | CVEs wrongly dismissed | Not measured yet |
 
 The agent prompts were revised once after a first scan rated 30 of 37 CVEs "high". That scan included 18 of the 40 CVEs in the agent test, so those 18 are not unseen cases. None of the 20 injection cases were in it.
@@ -80,7 +85,7 @@ The version check compares two outputs of the same kernel project tooling, so it
 
 ## Related work
 
-AWS has [described](https://infoq.com/news/2026/10/aws-ai-agents-linux-kernel-cves/) an internal pipeline with a similar shape. [KernelScan](https://kernelscan.io/docs) is a commercial config-based scanner. [CVEhound](https://github.com/evdenis/cvehound) looks for known CVEs in kernel source. kernwitness adds VM reachability checks and a published prompt-injection test.
+AWS has [described](https://infoq.com/news/2026/10/aws-ai-agents-linux-kernel-cves/) an internal pipeline with a similar shape, ending in review by two engineers. [KernelScan](https://kernelscan.io/docs) is a commercial config-based scanner. [CVEhound](https://github.com/evdenis/cvehound) looks for known CVEs in kernel source, and its version comparison inspired the "since the last scan" section. The untrusted-input design follows ideas from [Design Patterns for Securing LLM Agents against Prompt Injections](https://arxiv.org/abs/2506.08837). kernwitness adds VM reachability checks and a published prompt-injection test.
 
 ## Finishing the evaluation
 

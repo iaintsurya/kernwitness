@@ -62,11 +62,26 @@ def _evidence(row):
     return "".join(parts)
 
 
+def _where(row):
+    probe = row["ai"] and row["ai"]["probe"]
+    checked = f", {probe['verdict']} in VM" if probe and probe["verdict"] != "inconclusive" else ""
+    return WHERE.get(row["state"], "Unknown") + checked
+
+
+def _changes(changes):
+    if not changes:
+        return ""
+    return (f"<h2>Since the last scan</h2><p>{len(changes['new']):,} new and {len(changes['gone']):,} gone "
+            f"(last scan: {escape(changes['since'])}).</p>"
+            + "".join(f"<details class=rest><summary>{name}</summary><p class=ids>{escape(' '.join(changes[key]))}</p></details>"
+                      for key, name in (("new", "New CVEs"), ("gone", "Gone: fixed, updated or withdrawn")) if changes[key]))
+
+
 def _row(row):
     priority = row["ai"]["priority"] if row["ai"] else "unreviewed"
     title = escape(row["title"] or "No title")
     return (f'<details class="cve {priority}"><summary><b>{row["id"]}</b><span class=title>{title}</span>'
-            f'<span class=where>{WHERE.get(row["state"], "Unknown")}</span>'
+            f'<span class=where>{_where(row)}</span>'
             f"<span class=priority>{'Exploited, ' if row['kev'] else ''}{priority}</span></summary>"
             f"<div class=body>{_evidence(row)}</div></details>")
 
@@ -80,11 +95,13 @@ def html(scan, top=40, now=None):
     tail = "".join(f"<tr><td>{r['id']}<td>{escape(r['title'])}<td>{WHERE.get(r['state'], 'Unknown')}" for r in rest)
     return f"""<!doctype html>
 <html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<meta http-equiv=Content-Security-Policy content="default-src 'none'; style-src 'unsafe-inline'">
 <title>Kernel CVEs on {escape(scan['host']['release'])}</title><style>{CSS}</style>
 <main>
 <header><h1>{len(scan['rows']):,} kernel CVEs may affect this machine</h1>
 <p>Linux {escape(scan['host']['release'])} ({escape(scan['host']['arch'])}), scanned {now:%d %B %Y}. Start with the {len(rows)} below.</p></header>
 <table class=funnel><caption>How the list was narrowed</caption>{funnel}</table>
+{_changes(scan.get('changes'))}
 <h2>Look at these first</h2>
 <p>{escape(scan['ai_note'])} Select a CVE to see its evidence.</p>
 {''.join(map(_row, rows))}
@@ -100,7 +117,7 @@ VM checks test the kernel, not this machine's hardware or settings. Fixes your d
 
 
 def write(scan, out, top):
-    out.mkdir(parents=True, exist_ok=True)
+    out.mkdir(mode=0o700, parents=True, exist_ok=True)  # the report lists this machine's weak spots
     (out / "report.html").write_text(html(scan, top))
     (out / "openvex.json").write_text(json.dumps(openvex(scan), indent=1))
     (out / "scan.json").write_text(json.dumps(scan))

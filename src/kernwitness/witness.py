@@ -33,7 +33,8 @@ def format_event(event):
 
 
 async def _trace(command, arguments, timeout):
-    server = StdioServerParameters(command=command, args=["mcp"], env=dict(os.environ))
+    # no env: the MCP client then passes only PATH, HOME and the like, so API keys never reach the VM tooling
+    server = StdioServerParameters(command=command, args=["mcp"])
     async with stdio_client(server) as (read, write), ClientSession(read, write) as session:
         await session.initialize()
         return await asyncio.wait_for(session.call_tool("trace_kernel", arguments), timeout + 30)

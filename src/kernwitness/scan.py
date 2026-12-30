@@ -4,7 +4,7 @@ from collections import Counter
 from pathlib import Path
 
 from . import agents, data, filters, witness
-from .exposure import exposures
+from .exposure import cvss_field, exposures
 from .llm import LLM, NoModel, QuotaExhausted
 from .retrieve import Index, chunk_docs
 
@@ -15,6 +15,24 @@ STATES = {
     filters.BUILTIN: "Built into the kernel",
     filters.LOADED: "In a loaded module",
 }
+
+
+def open_to_all(cvss):
+    return bool(cvss) and cvss_field(cvss, "AV") == "N" and cvss_field(cvss, "PR") == "N"
+
+
+def urgency(row):
+    """Order for reading: AI priority first, then routes the VM showed are blocked go last. Stable otherwise."""
+    if not row["ai"]:
+        return (len(agents.LEVELS), False)
+    probe = row["ai"]["probe"]
+    return (-agents.LEVELS.index(row["ai"]["priority"]), bool(probe) and probe["verdict"] == "blocked")
+
+
+def changes(rows, before):
+    """CVEs that appeared and disappeared since the previous scan."""
+    now, then = {r["id"] for r in rows}, {r["id"] for r in before["rows"]}
+    return {"since": before["host"]["release"], "new": sorted(now - then), "gone": sorted(then - now)}
 
 
 def prober(kernel):
@@ -58,6 +76,7 @@ def run(top=40, use_ai=True, kernel=None, say=print):
     ai_note = "AI review was turned off."
     if use_ai:
         ai_note = investigate(open_rows[:top], cves, source, build, kernel or default_kernel(host), say)
+        open_rows[:top] = sorted(open_rows[:top], key=urgency)
     return {
         "host": {"release": host.release, "arch": host.arch},
         "published": len(cves),
@@ -73,11 +92,14 @@ def default_kernel(host):
 
 
 def investigate(rows, cves, source, build, kernel, say):
-    llm = LLM(data.CACHE / "llm", log=data.CACHE / "trace.jsonl")
+    try:
+        llm = LLM(data.CACHE / "llm", log=data.CACHE / "trace.jsonl")
+    except NoModel as error:
+        return f"No AI review: {error}."
     index = Index(chunk_docs(source["docs"]))
     graph = agents.build_graph(llm, prober(kernel))
     done = 0
-    for row in rows:
+    for number, row in enumerate(rows, 1):
         cve = cves[row["id"]]
         try:
             patch = data.patch(cve["dyads"])
@@ -87,14 +109,15 @@ def investigate(rows, cves, source, build, kernel, say):
         options = {o: source["kconfig"].get(o, "") for f in cve["files"] for o in sorted(build.options(f))}
         sources = agents.make_sources(cve, patch, options, index)
         try:
-            row["ai"] = graph.invoke({"sources": sources, "in_kev": row["kev"]})["result"]
-        except NoModel:
-            return f"AI review covered {done} CVEs. Set GROQ_API_KEY (or LLM_API_KEY) to review the rest."
+            row["ai"] = graph.invoke({"sources": sources, "in_kev": row["kev"],
+                                       "open_to_all": open_to_all(row["cvss"])})["result"]
+        except NoModel as error:
+            return f"AI review covered {done} CVEs, then stopped: {error}. Set GROQ_API_KEY (or LLM_API_KEY) to review the rest."
         except QuotaExhausted as error:
             return f"AI review covered {done} of {len(rows)} CVEs, then stopped: {error}. Run the scan again to continue."
         except Exception as error:
             say(f"{row['id']}: AI review failed ({type(error).__name__}: {error})"[:300])
             continue
         done += 1
-        say(f"{row['id']}: {row['ai']['priority']}")
+        say(f"[{number}/{len(rows)}] {row['id']}: {row['ai']['priority']}")
     return f"AI review covered {done} of the top {len(rows)} CVEs."

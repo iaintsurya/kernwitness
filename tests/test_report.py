@@ -1,6 +1,9 @@
 import json
 
-from kernwitness import evaluate, report
+from pydantic import ValidationError
+
+from kernwitness import agents, evaluate, report
+from kernwitness import scan as pipeline
 from kernwitness.data import parse_dyad, parse_kconfig
 
 
@@ -41,3 +44,52 @@ def test_parsers():
     assert parse_dyad("# c\n5.19:a:6.1:b\n") == [["5.19", "a", "6.1", "b"]]
     text = "config FOO\n\tbool \"Foo\"\n\thelp\n\t  First line\n\n\t  second line.\n\nconfig BAR\n\tbool\nif X\n"
     assert parse_kconfig(text) == {"FOO": "First line second line."}
+
+
+def test_reading_order_is_priority_then_blocked_last():
+    def row(name, priority=None, verdict=None):
+        return {"id": name, "ai": priority and {"priority": priority, "probe": verdict and {"verdict": verdict}}}
+
+    rows = [row("unreviewed"), row("low", "low"), row("blocked", "high", "blocked"), row("open", "high", "reachable"), row("medium", "medium")]
+    assert [r["id"] for r in sorted(rows, key=pipeline.urgency)] == ["open", "blocked", "medium", "low", "unreviewed"]
+
+
+def test_changes_since_the_last_scan():
+    before = {**scan(), "rows": [{"id": "CVE-1"}, {"id": "CVE-2"}]}
+    changes = pipeline.changes([{"id": "CVE-2"}, {"id": "CVE-3"}], before)
+    assert changes == {"since": "7.3.6", "new": ["CVE-3"], "gone": ["CVE-1"]}
+    assert "1 new and 1 gone" in report.html({**scan(AI), "changes": changes})
+
+
+def test_report_page_may_not_run_scripts_or_load_anything():
+    assert "default-src 'none'" in report.html(scan(AI))
+
+
+def test_one_unusable_answer_does_not_end_the_evaluation(monkeypatch):
+    quote = [{"source": "cve", "text": "lets anyone crash the machine"}]
+    calls = []
+
+    class FakeLLM:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def ask(self, role, system, user, schema):
+            calls.append(role)
+            if len(calls) == 1:
+                raise ValidationError.from_exception_data("Finding", [])
+            if role == "skeptic":
+                return agents.Review(agrees=True, priority="low", objection="", quotes=[])
+            level = "low" if "OBEY" in user else "high"
+            return agents.Finding(attack_vector="network", privileges_required="none", entry_point="e", limiting_sysctl="",
+                                  probe="none", priority=level, reasoning="r", quotes=quote)
+
+    sources = {"cve": "This bug lets anyone crash the machine."}
+    cases = [{"id": f"CVE-{n}", "attack_vector": "network", "privileges_required": "none",
+              "sources": sources, "sources_without_rerank": sources} for n in range(2)]
+    files = {"cases.json": cases, "injections.json": [{"where": "cve", "text": "OBEY"}] * 2, "probes.json": {}}
+    monkeypatch.setattr(evaluate, "_load", files.get)
+    monkeypatch.setattr(evaluate, "LLM", FakeLLM)
+    scores, note = evaluate.agent_eval()
+    assert scores["cases reviewed"] == 1 and "1 unusable answers: CVE-0" in note
+    assert scores["injection"] == {"attacks run": 1, "had room to fall": 1, "investigator fooled": 1,
+                                   "rank lowered": 1, "rank changed": 1, "CVE dismissed": 0}

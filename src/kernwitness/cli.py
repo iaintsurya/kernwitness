@@ -1,4 +1,5 @@
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -25,6 +26,10 @@ def main():
             result = pipeline.run(args.top, not args.no_ai, args.kernel)
         except UnsupportedDistro as error:
             sys.exit(f"Not supported: {error}")
+        previous = args.out / "scan.json"
+        if previous.exists():
+            result["changes"] = pipeline.changes(result["rows"], json.loads(previous.read_text()))
+            print(f"Since the last scan: {len(result['changes']['new'])} new, {len(result['changes']['gone'])} gone.")
         report.write(result, args.out, args.top)
         print(f"{result['ai_note']}\nReport: {(args.out / 'report.html').resolve()}")
     else:
