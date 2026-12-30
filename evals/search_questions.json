@@ -1,0 +1,22 @@
+[
+ ["stop ordinary users from creating async io rings", "io_uring_disabled"],
+ ["prevent non-root users from loading eBPF programs", "unprivileged_bpf_disabled"],
+ ["hide kernel addresses printed in proc files", "kptr_restrict"],
+ ["who is allowed to read the kernel log", "dmesg_restrict"],
+ ["restrict hardware performance counters for normal users", "perf_event_paranoid"],
+ ["forbid booting into another kernel image at runtime", "kexec_load_disabled"],
+ ["block inserting drivers after boot", "modules_disabled"],
+ ["cap how many user namespaces can be created", "max_user_namespaces"],
+ ["restrict attaching a debugger to other processes", "ptrace_scope"],
+ ["avoid following symbolic links in world-writable sticky directories", "protected_symlinks"],
+ ["users creating hard links to files they do not own", "protected_hardlinks"],
+ ["core dumps of setuid programs", "suid_dumpable"],
+ ["lowest port number a process can bind without privileges", "ip_unprivileged_port_start"],
+ ["which groups may send ICMP echo without root", "ping_group_range"],
+ ["lowest address a user process may map, null pointer bugs", "mmap_min_addr"],
+ ["let an unprivileged process sandbox its own file access", "landlock_restrict_self"],
+ ["mitigate JIT spraying", "bpf_jit_harden"],
+ ["handling page faults in userspace without privileges", "unprivileged_userfaultfd"],
+ ["address space layout randomization setting", "randomize_va_space"],
+ ["protect a server against half-open connection floods", "tcp_syncookies"]
+]

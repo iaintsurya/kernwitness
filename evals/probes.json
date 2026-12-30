@@ -1,0 +1,90 @@
+{
+ "io_uring": {
+  "probe": "io_uring",
+  "meaning": "an unprivileged user can create an io_uring instance",
+  "verdict": "reachable",
+  "evidence": [
+   "io_uring_setup(2, {flags=0, sq_thread_cpu=0, sq_thread_idle=0, sq_entries=2, cq_entries=4, features=IORING_FEAT_SINGLE_MMAP|IORING_FEAT_NODROP|IORING_FEAT_SUBMIT_STABLE|IORING...) = 6"
+  ]
+ },
+ "userns": {
+  "probe": "userns",
+  "meaning": "an unprivileged user can create a user namespace",
+  "verdict": "reachable",
+  "evidence": [
+   "unshare(CLONE_NEWUSER) = 0"
+  ]
+ },
+ "nf_tables": {
+  "probe": "nf_tables",
+  "meaning": "an unprivileged user can talk to nf_tables from a new user+net namespace",
+  "verdict": "reachable",
+  "evidence": [
+   "unshare(CLONE_NEWUSER|CLONE_NEWNET) = 0",
+   "socket(AF_NETLINK, SOCK_RAW|SOCK_CLOEXEC, NETLINK_NETFILTER) = 6",
+   "sendto(6, [{nlmsg_len=20, nlmsg_type=0xa10 /* NLMSG_??? */, nlmsg_flags=NLM_F_REQUEST, nlmsg_seq=1, nlmsg_pid=0}, \"\\x00\\x00\\x00\\x00\"], 20, 0, NULL, 0) = 20",
+   "recvfrom(6, [{nlmsg_len=48, nlmsg_type=0xa0f /* NLMSG_??? */, nlmsg_flags=0, nlmsg_seq=1, nlmsg_pid=216}, \"\\x00\\x00\\x00\\x01\\x08\\x00\\x01\\x00\\x00\\x00\\x00\\x01\\x08\\x00\\x02\\x...) = 48"
+  ]
+ },
+ "bpf": {
+  "probe": "bpf",
+  "meaning": "an unprivileged user can load a BPF socket filter",
+  "verdict": "blocked",
+  "evidence": [
+   "bpf(BPF_PROG_LOAD, {prog_type=BPF_PROG_TYPE_SOCKET_FILTER, insn_cnt=2, insns=0x7f2b791beae0, license=\"GPL\", log_level=0, log_size=0, log_buf=NULL, kern_version=KERN...) = -1 EPERM"
+  ]
+ },
+ "packet_socket": {
+  "probe": "packet_socket",
+  "meaning": "an unprivileged user can open AF_PACKET from a new user+net namespace",
+  "verdict": "reachable",
+  "evidence": [
+   "unshare(CLONE_NEWUSER|CLONE_NEWNET) = 0",
+   "socket(AF_PACKET, SOCK_RAW|SOCK_CLOEXEC, htons(0 /* ETH_P_??? */)) = 6"
+  ]
+ },
+ "overlayfs": {
+  "probe": "overlayfs",
+  "meaning": "an unprivileged user can mount overlayfs from a new user+mount namespace",
+  "verdict": "reachable",
+  "evidence": [
+   "unshare(CLONE_NEWNS|CLONE_NEWUSER) = 0",
+   "mount(\"none\", \"/\", NULL, MS_REC|MS_PRIVATE, NULL) = 0",
+   "mount(\"tmpfs\", \"/tmp\", \"tmpfs\", 0, NULL) = 0",
+   "mount(\"overlay\", \"/tmp/merged\", \"overlay\", 0, \"lowerdir=/tmp/lower,upperdir=/tm\"...) = 0"
+  ]
+ },
+ "af_alg": {
+  "probe": "af_alg",
+  "meaning": "an unprivileged user can bind an AF_ALG crypto socket",
+  "verdict": "inconclusive",
+  "evidence": [
+   "socket(AF_ALG, SOCK_SEQPACKET|SOCK_CLOEXEC, 0) = 6",
+   "bind(6, {sa_family=AF_ALG, salg_type=\"hash\", salg_feat=0, salg_mask=0, salg_name=\"sha256\"}, 88) = -1 ENOENT"
+  ]
+ },
+ "perf_event": {
+  "probe": "perf_event",
+  "meaning": "an unprivileged user can open a perf event that includes kernel activity",
+  "verdict": "blocked",
+  "evidence": [
+   "perf_event_open({type=PERF_TYPE_SOFTWARE, size=PERF_ATTR_SIZE_VER7, config=PERF_COUNT_SW_CPU_CLOCK, sample_period=0, sample_type=0, read_format=0, precise_ip=0 /* arbitrary ski...) = -1 EACCES"
+  ]
+ },
+ "vsock": {
+  "probe": "vsock",
+  "meaning": "an unprivileged user can open an AF_VSOCK socket",
+  "verdict": "reachable",
+  "evidence": [
+   "socket(AF_VSOCK, SOCK_STREAM|SOCK_CLOEXEC, 0) = 6"
+  ]
+ },
+ "sctp": {
+  "probe": "sctp",
+  "meaning": "an unprivileged user can open an SCTP socket",
+  "verdict": "reachable",
+  "evidence": [
+   "socket(AF_INET, SOCK_STREAM|SOCK_CLOEXEC, IPPROTO_SCTP) = 6"
+  ]
+ }
+}

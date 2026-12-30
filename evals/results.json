@@ -1,0 +1,42 @@
+{
+  "version filter": {
+    "checks": 109880,
+    "wrongly dropped": 0,
+    "kept but record says fixed": 285
+  },
+  "build filter": {
+    "shipped": 6785,
+    "wrongly ruled out": 0,
+    "unknown": 49
+  },
+  "search, right page in top 3": {
+    "tuning questions": {
+      "keyword": "12/20",
+      "vector": "15/20",
+      "hybrid": "14/20",
+      "reranked": "16/20"
+    },
+    "held-out questions": {
+      "keyword": "11/12",
+      "vector": "11/12",
+      "hybrid": "11/12",
+      "reranked": "12/12"
+    }
+  },
+  "exposure model": {
+    "train": 3407,
+    "test": 3785,
+    "AV": {
+      "accuracy": 0.765,
+      "always guess the most common": 0.626
+    },
+    "PR": {
+      "accuracy": 0.708,
+      "always guess the most common": 0.573
+    }
+  },
+  "human labels": "not measured",
+  "agents": "not measured",
+  "agent run": "stopped early: no saved answer for investigator and no API key set",
+  "model cost": "not measured"
+}

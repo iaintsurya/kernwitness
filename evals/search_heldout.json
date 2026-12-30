@@ -1,0 +1,14 @@
+[
+ ["what happens when someone presses the three-key reboot combination on the console", "ctrl-alt-del"],
+ ["protect FIFOs owned by someone else in shared directories", "protected_fifos"],
+ ["limit memory pages a normal user can lock for perf buffers", "perf_event_mlock_kb"],
+ ["make the machine panic when a kernel oops happens", "panic_on_oops"],
+ ["ignore source routed packets", "accept_source_route"],
+ ["drop packets whose source address fails reverse path check", "rp_filter"],
+ ["accept ICMP messages that change the route", "accept_redirects"],
+ ["maximum number of memory map areas per process", "max_map_count"],
+ ["restrict which group can still create io rings when disabled for others", "io_uring_group"],
+ ["heuristic overcommit of virtual memory", "overcommit_memory"],
+ ["maximum number of inotify or file handles system wide", "file-max"],
+ ["filter where core files are written or piped to a program", "core_pattern"]
+]

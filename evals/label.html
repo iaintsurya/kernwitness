@@ -1,0 +1,1617 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Label 60 kernel CVEs</title>
+<style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui;max-width:48rem;margin:auto;padding:1.5rem 1rem 6rem}
+fieldset{margin:1.5rem 0;padding:1rem;border:1px solid #8886;border-radius:6px;min-width:0}legend{font-weight:600}code,p{overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#8881;padding:.6rem;border-radius:4px}
+label{display:inline-block;padding:.5rem 1rem .5rem 0}footer{position:fixed;inset:auto 0 0;padding:.75rem 1rem;background:Canvas;border-top:1px solid #8886}button{font:inherit;padding:.5rem 1rem}</style>
+<h1>Label 60 kernel CVEs</h1>
+<p>Say Yes when the kernel version is in the affected range and at least one listed file is compiled in, as a module or built in.
+A fix on another branch (for example 6.12.16) does not fix 6.13. Answers are saved in this browser.</p>
+<fieldset data-id=CVE-2023-54155><legend>1. CVE-2023-54155</legend><p>net: core: remove unnecessary frame_sz check in bpf_xdp_adjust_tail()</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+net: core: remove unnecessary frame_sz check in bpf_xdp_adjust_tail()
+
+Syzkaller reported the following issue:
+=======================================
+Too BIG xdp-&gt;frame_sz = 131072
+WARNING: CPU: 0 PID: 5020 at net/core/filter.c:4121
+  ____bpf_xdp_adjust_tail net/core/filter.c:4121 [inline]
+WARNING: CPU: 0 PID: 5020 at net/core/filter.c:4121
+  bpf_xdp_adjust_tail+0x466/0xa10 net/core/filter.c:4103
+...
+Call Trace:
+ &lt;TASK&gt;
+ bpf_prog_4add87e5301a4105+0x1a/0x1c
+ __bpf_prog_run include/linux/filter.h:600 [inline]
+ bpf_prog_run_xdp include/linux/filter.h:775 [inline]
+ bpf_prog_run_generic_xdp+0x57e/0x11e0 net/core/dev.c:4721
+ netif_receive_generic_xdp net/core/dev.c:4807 [inline]
+ do_xdp_generic+0x35c/0x770 net/core/dev.c:4866
+ tun_get_user+0x2340/0x3ca0 drivers/net/tun.c:1919
+ tun_chr_write_iter+0xe8/0x210 drivers/net/tun.c:2043
+ call_write_iter include/linux/fs.h:1871 [inline]
+ new_sync_write fs/read_write.c:491 [inline]
+ vfs_write+0x650/0xe40 fs/read_write.c:584
+ ksys_write+0x12f/0x250 fs/read_write.c:637
+ do_syscall_x64 arch/x86/entry/common.c:50 [inline]
+ do_syscall_64+0x38/0xb0 arch/x86/entry/common.c:80
+ entry_SYSCALL_64_after_hwframe+0x63/0xcd
+
+xdp-&gt;frame_sz &gt; PAGE_SIZE check was introduced in commit c8741e2bfe87
+(&quot;xdp: Allow bpf_xdp_adjust_tail() to grow packet size&quot;). But Jesper
+Dangaard Brouer &lt;jbrouer@redhat.com&gt; noted that after introducing the
+xdp_init_buff() which all XDP driver use - it&#x27;s safe to remove this
+check. The original intend was to catch cases where XDP drivers have
+not been updated to use xdp.frame_sz, but that is not longer a concern
+(since xdp_init_buff).
+
+Running the initial syzkaller repro it was discovered that the
+contiguous physical memory allocation is used for both xdp paths in
+tun_get_user(), e.g. tun_build_skb() and tun_alloc_skb(). It was also
+stated by Jesper Dangaard Brouer &lt;jbrouer@redhat.com&gt; that XDP can
+work on higher order pages, as long as this is contiguous physical
+memory (e.g. a page).</pre></details><p>Versions:</p><pre>introduced 5.12, fixed 5.15.127
+introduced 5.12, fixed 6.1.46
+introduced 5.12, fixed 6.4.11
+introduced 5.12, fixed 6.5</pre><p>Files:</p><ul><li><code>net/core/filter.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/net/core/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(NET)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2023-54155" value=yes> Yes</label><label><input type=radio name="CVE-2023-54155" value=no> No</label><label><input type=radio name="CVE-2023-54155" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-146077><legend>2. CVE-2026-146077</legend><p>drm/mediatek: dsi: Don&#x27;t let a signal cut the IRQ wait short</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+drm/mediatek: dsi: Don&#x27;t let a signal cut the IRQ wait short
+
+mtk_dsi_wait_for_irq_done() waits for the DSI IRQ with
+wait_event_interruptible_timeout(). If it returns early, for example
+with -ERESTARTSYS when a signal is pending, both callers still treat the
+command as done, because they only handle a return value of 0 as a
+failure.
+
+On an MT8196 board this led to a hard lockup during shutdown. The wait
+returned before the IRQ arrived, the panel disable sequence went on and
+restarted video mode, and the late CMD_DONE interrupt was then handled
+by mtk_dsi_irq(). The handler writes RACK and loops until DSI_BUSY
+clears, but DSI_BUSY stays set while video mode is running, so the CPU
+never leaves the handler until the watchdog fires. Forcing the wait to
+return early reproduces the lockup every time, and it no longer
+happens once the wait cannot return early.
+
+The wait synchronises the driver with the hardware, and it is bounded by
+its timeout. Use wait_event_timeout() so that it only ends on the IRQ or
+the timeout.
+
+wake_up_interruptible() cannot wake a task in uninterruptible sleep, so
+switch mtk_dsi_irq() to wake_up(). Without it every wait would last
+until its timeout.</pre></details><p>Versions:</p><pre>introduced 4.12, fixed 6.1.195
+introduced 4.12, fixed 6.6.165
+introduced 4.12, fixed 6.12.122
+introduced 4.12, fixed 6.18.68
+introduced 4.12, fixed 7.3.9
+introduced 4.12, fixed 7.4</pre><p>Files:</p><ul><li><code>drivers/gpu/drm/mediatek/mtk_dsi.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/gpu/drm/mediatek/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(DRM_MEDIATEK)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-146077" value=yes> Yes</label><label><input type=radio name="CVE-2026-146077" value=no> No</label><label><input type=radio name="CVE-2026-146077" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-157845><legend>3. CVE-2026-157845</legend><p>hwmon: (lm93) fix out-of-bounds read of lm93_interval_map</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+hwmon: (lm93) fix out-of-bounds read of lm93_interval_map
+
+LM93_INTERVAL_FROM_REG() indexes lm93_interval_map[], which has 10
+entries, with a 4-bit field of the PROCHOT interval register. A value
+of 10 to 15 reads past the table, and prochot1_interval and
+prochot2_interval report whatever follows it in kernel memory:
+
+  UBSAN: array-index-out-of-bounds in drivers/hwmon/lm93.c:706:26
+  index 11 is out of range for type &#x27;int [10]&#x27;
+
+With the register at 0xfb the two files read 1685091679 and 7105653.
+
+Report the longest interval for the values the table does not cover.
+
+Found by running the driver against random register contents with
+UBSAN enabled, and checked with the register set to 0xfb: 37200 for
+both, and no UBSAN report.
+
+Tested on Linux 6.8 with a simulated chip only, not on hardware.
+
+The patch was written with the help of an AI coding assistant (Claude),
+which also found the bug with a test harness that runs the driver&#x27;s
+own source against simulated chips.</pre></details><p>Versions:</p><pre>introduced 2.6.23, fixed 6.18.71
+introduced 2.6.23, fixed 7.3.11
+introduced 2.6.23, fixed 7.4</pre><p>Files:</p><ul><li><code>drivers/hwmon/lm93.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/hwmon/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(HWMON|SENSORS_LM93)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-157845" value=yes> Yes</label><label><input type=radio name="CVE-2026-157845" value=no> No</label><label><input type=radio name="CVE-2026-157845" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-157402><legend>4. CVE-2026-157402</legend><p>gpio: cadence: Restore irqsave locking for the generic chip lock</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+gpio: cadence: Restore irqsave locking for the generic chip lock
+
+Commit 76045e90400b (&quot;gpio: cadence: use lock guards&quot;) replaced
+raw_spin_lock_irqsave() with guard(raw_spinlock), and commit
+47ecff3839ca (&quot;gpio: cadence: use new generic GPIO chip API&quot;) carried
+this over as guard(gpio_generic_lock). The plain guard leaves local
+interrupts unchanged while cdns_gpio_request() and cdns_gpio_free()
+hold the generic GPIO chip lock.
+
+cdns_gpio_irq_set_type() takes the same lock, and the IRQ core calls it
+with the interrupt descriptor lock held. The GPIO interrupt flow handler
+(handle_level_irq()) takes the descriptor lock in hard interrupt
+context. If a GPIO interrupt arrives on a CPU that holds the chip lock
+in cdns_gpio_request() or cdns_gpio_free(), while another CPU holds the
+descriptor lock of that interrupt in irq_set_irq_type() and waits for
+the chip lock, the two CPUs deadlock:
+
+  CPU0                              CPU1
+  ----                              ----
+  lock(&amp;chip-&gt;lock)                 lock(&amp;desc-&gt;lock)
+  &lt;GPIO interrupt&gt;                  lock(&amp;chip-&gt;lock)
+    lock(&amp;desc-&gt;lock)
+
+Use guard(gpio_generic_lock_irqsave) to restore the original locking.
+cdns_gpio_irq_set_type() already runs with interrupts disabled, but it
+is converted as well for consistency.</pre></details><p>Versions:</p><pre>introduced 6.17, fixed 6.18.69
+introduced 6.17, fixed 7.3.10
+introduced 6.17, fixed 7.4</pre><p>Files:</p><ul><li><code>drivers/gpio/gpio-cadence.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/gpio/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(GPIOLIB|GPIO_CADENCE)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-157402" value=yes> Yes</label><label><input type=radio name="CVE-2026-157402" value=no> No</label><label><input type=radio name="CVE-2026-157402" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-145985><legend>5. CVE-2026-145985</legend><p>ipv6, calipso: fix data-race in calipso_cache_add() bucketsize check</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+ipv6, calipso: fix data-race in calipso_cache_add() bucketsize check
+
+Issue found by sashiko when reviewing my data-races patch [1]. This is
+not a plain READ_ONCE() annotation like the rest of that series but a
+real fix, so it is sent separately.
+
+calipso_cache_add() reads calipso_cache_bucketsize twice: the &quot;&lt;= 0&quot;
+guard on entry, then the &quot;size &lt; bucketsize&quot; test after taking the
+bucket lock. A writer can flip it to 0 in between:
+
+  CPU0                                    CPU1
+  calipso_cache_add()
+    calipso_cache_bucketsize == 10 (&gt; 0)
+                                          proc_dointvec()
+                                            calipso_cache_bucketsize = 0
+    spin_lock_bh(&amp;bucket.lock)
+    size(0) &lt; calipso_cache_bucketsize(0) -&gt; false
+    -&gt; else branch, but the bucket is empty
+
+On an empty bucket the else branch takes list.prev (the list head
+itself), list_del()s it and then list_add()s through the now poisoned
+head:
+
+ Oops: general protection fault, probably for non-canonical address
+ 0xdead000000000108
+ RIP: 0010:calipso_cache_add+0x2f0/0x380
+ Call Trace:
+  &lt;IRQ&gt;
+  calipso_cache_add+0x4c/0x70
+  netlbl_cache_add+0x4a/0xa0
+  selinux_netlbl_skbuff_getsid+0x1ac/0x280
+  selinux_skb_peerlbl_sid+0x7d/0x100
+  selinux_socket_sock_rcv_skb+0x2d3/0x460
+  security_sock_rcv_skb+0x86/0x150
+  sk_filter_trim_cap+0x56/0x730
+  sock_queue_rcv_skb_reason+0x1e/0x80
+  rawv6_rcv+0x679/0xb20
+  raw6_local_deliver+0x1f0/0x5b0
+  ip6_protocol_deliver_rcu+0x215/0x9a0
+  ip6_input_finish+0xb0/0x1b0
+  ip6_input+0xa8/0x250
+  ipv6_rcv+0x14b/0x1c0
+  __netif_receive_skb_one_core+0x8f/0xe0
+  __netif_receive_skb+0x23/0xb0
+  process_backlog+0x27a/0x950
+  __napi_poll.constprop.0+0x61/0x2c0
+  net_rx_action+0x372/0x800
+  handle_softirqs+0x109/0x570
+  __do_softirq+0x10/0x18
+  do_softirq.part.0+0x47/0xd0
+  &lt;/IRQ&gt;
+  &lt;TASK&gt;
+  __local_bh_enable_ip+0xf0/0x120
+  __dev_queue_xmit+0x578/0x23f0
+  neigh_resolve_output+0x278/0x3c0
+  ip6_finish_output2+0x4b1/0xcb0
+  ip6_finish_output+0x2b6/0x6b0
+  ip6_output+0x122/0x400
+  ip6_local_out+0x61/0xb0
+  ip6_send_skb+0xa0/0x260
+  ip6_push_pending_frames+0x2b/0x40
+  rawv6_sendmsg+0x1b7a/0x2750
+  inet_sendmsg+0xa1/0xb0
+  __sys_sendto+0x2fe/0x350
+  __x64_sys_sendto+0x7f/0xb0
+  do_syscall_64+0xe1/0x450
+  entry_SYSCALL_64_after_hwframe+0x76/0x7e
+
+Snapshot the sysctl into a local once and use it for both tests, like
+cipso_v4_cache_add() has since commit dd44f04b9214 (&quot;cipso: Fix
+data-races around sysctl.&quot;).
+
+[1] https://lore.kernel.org/netdev/179428999963.994134.16904544500890053668@kernel.org/</pre></details><p>Versions:</p><pre>introduced 4.8, fixed 6.1.194
+introduced 4.8, fixed 6.6.164
+introduced 4.8, fixed 6.12.121
+introduced 4.8, fixed 6.18.67
+introduced 4.8, fixed 7.3.8
+introduced 4.8, fixed 7.4</pre><p>Files:</p><ul><li><code>net/ipv6/calipso.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/net/ipv6/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(IPV6|NET|NETLABEL)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-145985" value=yes> Yes</label><label><input type=radio name="CVE-2026-145985" value=no> No</label><label><input type=radio name="CVE-2026-145985" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2021-47057><legend>6. CVE-2021-47057</legend><p>crypto: sun8i-ss - Fix memory leak of object d when dma_iv fails to map</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+crypto: sun8i-ss - Fix memory leak of object d when dma_iv fails to map
+
+In the case where the dma_iv mapping fails, the return error path leaks
+the memory allocated to object d.  Fix this by adding a new error return
+label and jumping to this to ensure d is free&#x27;d before the return.
+
+Addresses-Coverity: (&quot;Resource leak&quot;)</pre></details><p>Versions:</p><pre>introduced 5.10, fixed 5.10.37
+introduced 5.10, fixed 5.11.21
+introduced 5.10, fixed 5.12.4
+introduced 5.10, fixed 5.13</pre><p>Files:</p><ul><li><code>drivers/crypto/allwinner/sun8i-ss/sun8i-ss-prng.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/crypto/allwinner/sun8i-ss/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(CRYPTO_DEV_SUN8I_SS)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2021-47057" value=yes> Yes</label><label><input type=radio name="CVE-2021-47057" value=no> No</label><label><input type=radio name="CVE-2021-47057" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-143756><legend>7. CVE-2026-143756</legend><p>net: bcm4908_enet: release the TX ring on stop</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+net: bcm4908_enet: release the TX ring on stop
+
+bcm4908_enet_stop() disables the TX DMA but leaves the ring as it is:
+the skbs that poll_tx() has not freed yet stay mapped and are never
+freed, and the descriptors the DMA has not sent yet keep
+DMA_CTL_STATUS_OWN. The skbs, the socket memory they hold and their
+mappings leak. The next open starts the indexes from 0 again over
+those descriptors, so the DMA may send stale frames from before the
+stop, and if the first descriptor still has OWN, start_xmit() stops
+the queue before it enables the DMA, with nothing left to wake it.
+
+Wait for the TX DMA channel to stop, as is already done for RX, then
+unmap and free the skbs between read_idx and write_idx and leave the
+ring empty, so that nothing can free them a second time. If the
+channel does not stop in time, leave the skbs alone rather than free
+them while the DMA may still read them. Clear the TX descriptors when
+the ring is initialised. A descriptor that start_xmit() is about to
+use then never carries OWN, so drop the check that stopped the queue
+on one. The RX helper&#x27;s timeout warning said TX; make it say RX.
+
+Found by reading the code; I have not seen these on the hardware.</pre></details><p>Versions:</p><pre>introduced 5.12, fixed 6.1.194
+introduced 5.12, fixed 6.6.164
+introduced 5.12, fixed 6.12.121
+introduced 5.12, fixed 6.18.67
+introduced 5.12, fixed 7.3.8
+introduced 5.12, fixed 7.4</pre><p>Files:</p><ul><li><code>drivers/net/ethernet/broadcom/bcm4908_enet.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/net/ethernet/broadcom/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(BCM4908_ENET|ETHERNET|NET_VENDOR_BROADCOM)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-143756" value=yes> Yes</label><label><input type=radio name="CVE-2026-143756" value=no> No</label><label><input type=radio name="CVE-2026-143756" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-43333><legend>8. CVE-2026-43333</legend><p>bpf: reject direct access to nullable PTR_TO_BUF pointers</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+bpf: reject direct access to nullable PTR_TO_BUF pointers
+
+check_mem_access() matches PTR_TO_BUF via base_type() which strips
+PTR_MAYBE_NULL, allowing direct dereference without a null check.
+
+Map iterator ctx-&gt;key and ctx-&gt;value are PTR_TO_BUF | PTR_MAYBE_NULL.
+On stop callbacks these are NULL, causing a kernel NULL dereference.
+
+Add a type_may_be_null() guard to the PTR_TO_BUF branch, matching the
+existing PTR_TO_BTF_ID pattern.</pre></details><p>Versions:</p><pre>introduced 5.15.37, fixed 5.15.203
+introduced 5.17, fixed 6.1.168
+introduced 5.17, fixed 6.6.134
+introduced 5.17, fixed 6.12.81
+introduced 5.17, fixed 6.18.22
+introduced 5.17, fixed 6.19.12
+introduced 5.17, fixed 7.0
+introduced 5.16.11, fixed never</pre><p>Files:</p><ul><li><code>kernel/bpf/verifier.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/kernel/bpf/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(BPF|BPF_SYSCALL)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-43333" value=yes> Yes</label><label><input type=radio name="CVE-2026-43333" value=no> No</label><label><input type=radio name="CVE-2026-43333" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-145940><legend>9. CVE-2026-145940</legend><p>LoongArch: Restore KFENCE pages through DMW on resume</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+LoongArch: Restore KFENCE pages through DMW on resume
+
+With KFENCE enabled, resume from hibernation triggers KFENCE reports
+while swsusp_asm_resume() copies the image pages, for example:
+
+  BUG: KFENCE: use-after-free write in swsusp_asm_resume+0x20/0x94
+
+  Use-after-free write at 0x00000000a57ee925 (in kfence-#254):
+   swsusp_asm_resume+0x20/0x94
+   hibernation_restore+0x128/0x1a0
+   load_image_and_restore+0x6c/0xc8
+   software_resume+0x240/0x260
+   do_one_initcall+0x68/0x200
+   kernel_init_freeable+0x26c/0x304
+   kernel_init+0x20/0x134
+   ret_from_kernel_thread+0x24/0x1d0
+   ret_from_kernel_thread_asm+0xc/0x98
+
+During resume from hibernation, the image pages that occupy physical
+pages used by the restore kernel are first loaded into free pages and
+then, as the very last step, swsusp_asm_resume() copies them to their
+final location pointed to by pbe-&gt;orig_address, which the hibernation
+core sets to page_address() of the page in the restore kernel.
+
+The early KFENCE pool is allocated from memblock and normally occupies
+the same physical pages in the restore kernel and in the image kernel,
+so these pages are usually copied by swsusp_asm_resume().
+
+The KFENCE pool is remapped into the KFENCE area above vm_map_base and
+set_page_address() adjusts page-&gt;virtual so that page_address() returns
+the page-table mapped alias rather than the DMW virtual address of the
+pool pages.
+
+Hence, pbe-&gt;orig_address of KFENCE pages points to that alias and
+swsusp_asm_resume() writes them through the page tables. But:
+
+* the copy loop overwrites the kernel page tables, so a TLB refill for
+  the KFENCE alias may use a partially restored page table
+* the KFENCE pool pages that are protected in the restore kernel fault
+  in the middle of the copy
+
+Convert pbe-&gt;orig_address to DMW addresses before starting the copy.</pre></details><p>Versions:</p><pre>introduced 6.9, fixed 6.12.120
+introduced 6.9, fixed 6.18.66
+introduced 6.9, fixed 7.3.7
+introduced 6.9, fixed 7.4</pre><p>Files:</p><ul><li><code>arch/loongarch/power/hibernate.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/arch/loongarch/power/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>no CONFIG option found; read the Makefile</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-145940" value=yes> Yes</label><label><input type=radio name="CVE-2026-145940" value=no> No</label><label><input type=radio name="CVE-2026-145940" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-145998><legend>10. CVE-2026-145998</legend><p>usb: dwc2: fix fifo reinit in dwc2_hsotg_core_init_disconnected</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+usb: dwc2: fix fifo reinit in dwc2_hsotg_core_init_disconnected
+
+Currently, the fifo gets re-init, with a running DMA, e.g. when
+using_desc_dma():
+- dwc2_hsotg_init_fifo -&gt; Flushes the FIFO, DMA may run in parallel
+- DCFG_DESCDMA_EN gets cleared (e.g. disables dma desc)
+- then DCFG_DESCDMA_EN gets set back again.
+
+So move the dwc2_hsotg_init_fifo() call after DCFG_DESCDMA_EN gets
+cleared e.g. DCFG write. Then the FIFO can be flushed safely, before
+DCFG_DESCDMA_EN is set back on.
+
+A BNA interrupt may happen on EP0, before this change. When it happens
+we can&#x27;t recover to a working device.</pre></details><p>Versions:</p><pre>introduced 4.10, fixed 6.1.196
+introduced 4.10, fixed 6.6.166
+introduced 4.10, fixed 6.12.122
+introduced 4.10, fixed 6.18.68
+introduced 4.10, fixed 7.3.9
+introduced 4.10, fixed 7.4</pre><p>Files:</p><ul><li><code>drivers/usb/dwc2/gadget.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/usb/dwc2/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(OF|PCI|USB|USB_DWC2|USB_GADGET|USB_PHY|USB_SUPPORT)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-145998" value=yes> Yes</label><label><input type=radio name="CVE-2026-145998" value=no> No</label><label><input type=radio name="CVE-2026-145998" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-146222><legend>11. CVE-2026-146222</legend><p>tipc: restore write readiness when a socket&#x27;s group goes away</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+tipc: restore write readiness when a socket&#x27;s group goes away
+
+tipc_group_create() sets tsk-&gt;group_is_open to false, and tipc_poll()
+only reports EPOLLOUT for a socket in TIPC_OPEN state when that flag is
+true. Commit 1b22bcad7e39 (&quot;tipc: correct initial value for group
+congestion flag&quot;) made sure the flag is true for sockets that never
+join a group, since otherwise &quot;SOCK_RDM/DGRAM sockets sending datagrams
+never receive POLLOUT&quot;.
+
+The flag is not set back when the group goes away again, though:
+
+- tipc_group_create() clears the flag and then fails when the topology
+  subscription cannot be created, for example when TIPC_MAX_SUBSCR
+  subscriptions exist already;
+- tipc_sk_join() deletes the new group when tipc_sk_publish() fails,
+  for example when the node&#x27;s publication limit is reached;
+- tipc_sk_leave() deletes the group while the flag may still be false,
+  e.g. because of group congestion, or because the group has no other
+  members yet.
+
+In all three cases the socket is back to an ordinary RDM/DGRAM socket,
+but poll() never reports EPOLLOUT for it again. Before commit
+60c253069632 (&quot;tipc: fix race between poll() and setsockopt()&quot;),
+tipc_poll() also reported EPOLLOUT when tsk-&gt;group was NULL, so
+deleting the group was enough; since then the flag has to be reset.
+
+Set tsk-&gt;group_is_open to true in these three places, as it is for a
+socket that never had a group, and call sk_write_space() so that a
+task already waiting for EPOLLOUT is woken up, as tipc_sk_filter_rcv()
+does when a group becomes open again.
+
+Found with a static analysis tool and checked by hand.</pre></details><p>Versions:</p><pre>introduced 4.16, fixed 6.1.195
+introduced 4.16, fixed 6.6.165
+introduced 4.16, fixed 6.12.122
+introduced 4.16, fixed 6.18.68
+introduced 4.16, fixed 7.3.9
+introduced 4.16, fixed 7.4</pre><p>Files:</p><ul><li><code>net/tipc/socket.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/net/tipc/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(NET|TIPC)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-146222" value=yes> Yes</label><label><input type=radio name="CVE-2026-146222" value=no> No</label><label><input type=radio name="CVE-2026-146222" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-72243><legend>12. CVE-2026-72243</legend><p>selinux: check connect-related permissions on TCP Fast Open</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+selinux: check connect-related permissions on TCP Fast Open
+
+Similar to Landlock, SELinux was not updated when TCP Fast Open
+support was introduced to ensure connect-related permissions are
+checked when using TCP Fast Open. Update its socket_sendmsg() hook to
+call selinux_socket_connect() when MSG_FASTOPEN is passed.</pre></details><p>Versions:</p><pre>introduced 3.6, fixed 6.1.178
+introduced 3.6, fixed 6.6.145
+introduced 3.6, fixed 6.12.97
+introduced 3.6, fixed 6.18.40
+introduced 3.6, fixed 7.1.5
+introduced 3.6, fixed 7.2</pre><p>Files:</p><ul><li><code>security/selinux/hooks.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/security/selinux/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(SECURITY_SELINUX)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-72243" value=yes> Yes</label><label><input type=radio name="CVE-2026-72243" value=no> No</label><label><input type=radio name="CVE-2026-72243" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-157484><legend>13. CVE-2026-157484</legend><p>btrfs: zoned: skip missing devices when releasing active zone reservations</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+btrfs: zoned: skip missing devices when releasing active zone reservations
+
+On a degraded mount of a zoned filesystem with a missing device, mount
+can crash in btrfs_check_active_zone_reservation():
+
+  KASAN: null-ptr-deref in range [0x0000000000000008-0x000000000000000f]
+  RIP: 0010:btrfs_check_active_zone_reservation+0x369/0x5b0
+  Call Trace:
+   open_ctree+0x377d/0x4140
+   btrfs_get_tree.cold+0xb/0x1de
+   vfs_get_tree+0x80/0x2d0
+
+The first loop of the function skips devices without a block device,
+but the second one, which releases the reservation for the stripes of
+the active metadata and system block groups, uses the zone_info of
+every stripe&#x27;s device. A missing device has no zone_info, so a RAID1
+metadata block group with a stripe on it crashes the mount.
+
+Skip stripes on devices without a block device, as the first loop does.
+The same was fixed for zone activation and zone finishing in
+commit 2bbc4a45e5eb (&quot;btrfs: zoned: fix zone activation with missing
+devices&quot;) and commit 35fec1089ebb (&quot;btrfs: zoned: fix zone finishing
+with missing devices&quot;).
+
+Reproducer: two zoned null_blk devices, &quot;mkfs.btrfs -d raid1 -m raid1
+-O raid-stripe-tree&quot;, write and sync a file, unmount, remove the second
+device, mount the first with -o degraded.</pre></details><p>Versions:</p><pre>introduced 6.6, fixed 6.6.166
+introduced 6.6, fixed 6.12.123
+introduced 6.6, fixed 6.18.69
+introduced 6.6, fixed 7.3.10
+introduced 6.6, fixed 7.4</pre><p>Files:</p><ul><li><code>fs/btrfs/zoned.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/fs/btrfs/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(BLK_DEV_ZONED|BTRFS_FS)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-157484" value=yes> Yes</label><label><input type=radio name="CVE-2026-157484" value=no> No</label><label><input type=radio name="CVE-2026-157484" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-143536><legend>14. CVE-2026-143536</legend><p>ocfs2: fix kernel BUG in ocfs2_page_mkwrite() when write_end fails</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+ocfs2: fix kernel BUG in ocfs2_page_mkwrite() when write_end fails
+
+syzbot reported a kernel BUG in the ocfs2 write fault path:
+
+  (syz.0.17,5578,0):ocfs2_write_end_nolock:1945 ERROR: status = -30
+  kernel BUG at fs/ocfs2/mmap.c:106!
+  Call Trace:
+   do_page_mkwrite+0x147/0x310 mm/memory.c:3879
+   do_shared_fault mm/memory.c:6145 [inline]
+   handle_mm_fault+0x1a53/0x3750 mm/memory.c:6943
+
+__ocfs2_page_mkwrite() calls ocfs2_write_begin_nolock() and then
+ocfs2_write_end_nolock(), and uses BUG_ON() to assert that the latter
+returns the full length.  But ocfs2_write_end_nolock() can fail: since
+commit 7f27ec978b0e (&quot;ocfs2: call ocfs2_journal_access_di() before
+ocfs2_journal_dirty() in ocfs2_write_end_nolock()&quot;) it gets journal
+access to the inode buffer again, because the handle may have been
+restarted since ocfs2_write_begin_nolock().  That fails with -EROFS or
+-EIO once the journal has been aborted or jbd2 has seen write errors
+on the device.  The syzbot reproducer gets there by shrinking the
+backing loop device to zero with LOOP_SET_STATUS while writing to a
+shared file mapping.
+
+Handle the failure instead of crashing.  ocfs2_write_end_nolock()
+leaves the mmap folio locked, because ocfs2_unlock_folios() skips it
+when w_target_locked is set so that it can be returned with
+VM_FAULT_LOCKED, and do_page_mkwrite() does not unlock it either when
+-&gt;page_mkwrite() returns an error.  So unlock it and fail the fault;
+the faulting task gets SIGBUS, like for the other errors in this
+function.
+
+For an mmap write ocfs2_write_end_nolock() returns either len or a
+negative errno: inline data has already been converted to extents by
+ocfs2_write_begin_nolock(), and copied is equal to len.
+
+The BUG matters for local mounts, where the filesystem is expected to
+go read-only and keep running after a journal abort.  On clustered
+mounts ocfs2_abort() panics the node anyway as soon as it notices the
+aborted journal.
+
+
+ fs/ocfs2/mmap.c |   12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)</pre></details><p>Versions:</p><pre>introduced 4.3, fixed 6.1.195
+introduced 4.3, fixed 6.6.165
+introduced 4.3, fixed 6.12.121
+introduced 4.3, fixed 6.18.67
+introduced 4.3, fixed 7.3.8
+introduced 4.3, fixed 7.4</pre><p>Files:</p><ul><li><code>fs/ocfs2/mmap.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/fs/ocfs2/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(OCFS2_FS)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-143536" value=yes> Yes</label><label><input type=radio name="CVE-2026-143536" value=no> No</label><label><input type=radio name="CVE-2026-143536" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-146089><legend>15. CVE-2026-146089</legend><p>genetlink: Reject joining multicast groups no family owns</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+genetlink: Reject joining multicast groups no family owns
+
+genl_bind() checks the GENL_MCAST_CAP_* flags of a group only when a
+family owns it. For a group ID that no family owns, it returns 0, so any
+user can join it.
+
+A family registered later can get that ID, and the socket stays a member:
+nothing checks it again. An unprivileged user can join the free IDs, load
+a family module with CTRL_CMD_GETFAMILY, which calls request_module(),
+and then receive the notifications of a group with
+GENL_MCAST_CAP_NET_ADMIN or GENL_MCAST_CAP_SYS_ADMIN. For example the
+drop_monitor &quot;events&quot; group always gets ID 1, and is free until the
+drop_monitor module is loaded.
+
+Fix by returning -ENOENT from genl_bind() when no family owns the group.
+There are no group flags to check before the family registers, so this
+applies to privileged callers too: a program that joins a fixed ID such
+as NET_DM_GRP_ALERT before the family is loaded no longer gets its
+messages. I don&#x27;t know of a program that does this. One that resolves
+the family first still joins. Say so in the comments on the static
+IDs.
+
+bind() takes a mask of groups, and most IDs in it can have no owner. Such
+a mask used to work, so keep it working: netlink_bind() skips an ID when
+the bind callback returns -ENOENT, and joins the others. Only genl_bind()
+returns -ENOENT. A skipped ID is not joined, so it is no longer in the
+groups that getsockname() and NETLINK_LIST_MEMBERSHIPS report.
+setsockopt() returns the error, as it asks for one group.
+
+This does not cover a family that is unregistered between the check and
+the point where the membership bit is set. Hitting it needs a
+privileged module unload at the same time, and the capability check
+already has the same window.
+
+Found by the Sashiko review of the gtp multicast group fix. Tested as an
+unprivileged user who joins all free IDs, then loads gtp and
+drop_monitor:
+
+Before:
+  joins: ok=62 EPERM=2
+  gtp/gtp (ID 15): member
+  NET_DM/events (ID 1): member
+
+After:
+  joins: ok=19 ENOENT=43 EPERM=2
+  gtp/gtp (ID 15): not member
+  NET_DM/events (ID 1): not member
+  bind(), an owned group and free IDs: ok, member of the owned group only
+
+genl_bind() was added, with its first capability check, in the commit
+in the Fixes tag.</pre></details><p>Versions:</p><pre>introduced 5.12, fixed 6.1.196
+introduced 5.12, fixed 6.6.166
+introduced 5.12, fixed 6.12.122
+introduced 5.12, fixed 6.18.68
+introduced 5.12, fixed 7.3.9
+introduced 5.12, fixed 7.4</pre><p>Files:</p><ul><li><code>include/linux/netlink.h</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/include/linux/Makefile?h=v7.3.6">Makefile</a>)</li><li><code>include/uapi/linux/net_dropmon.h</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/include/uapi/linux/Makefile?h=v7.3.6">Makefile</a>)</li><li><code>net/netlink/af_netlink.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/net/netlink/Makefile?h=v7.3.6">Makefile</a>)</li><li><code>net/netlink/genetlink.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/net/netlink/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(NET)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-146089" value=yes> Yes</label><label><input type=radio name="CVE-2026-146089" value=no> No</label><label><input type=radio name="CVE-2026-146089" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-146323><legend>16. CVE-2026-146323</legend><p>nvmem: sprd: fix out-of-bounds read in sprd_efuse_read()</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+nvmem: sprd: fix out-of-bounds read in sprd_efuse_read()
+
+sprd_efuse_read() reads a single four-byte block into the stack variable
+&quot;data&quot; and then copies the caller&#x27;s full &quot;bytes&quot; length from it. The
+provider advertises word_size and stride of 1, so a whole-device sysfs
+read reaches the callback as a single 96-byte request, and
+__nvmem_cell_read() likewise submits cell-&gt;raw_len in one call.
+
+Reading the whole device (96 bytes for ums312_data) therefore copies 92
+bytes past the end of the four-byte stack variable into the caller&#x27;s
+buffer. The read is reachable from the nvmem sysfs file when
+CONFIG_NVMEM_SYSFS is enabled, and from any DT cell wider than four
+bytes. Only the first block is read, so the returned data is also
+incorrect: later blocks are never fetched.
+
+Read and copy one block at a time, capping each copy to the bytes left
+in the block so it cannot exceed sizeof(data), and account for an
+unaligned starting offset.</pre></details><p>Versions:</p><pre>introduced 5.5, fixed 6.1.196
+introduced 5.5, fixed 6.6.166
+introduced 5.5, fixed 6.12.123
+introduced 5.5, fixed 6.18.69
+introduced 5.5, fixed 7.3.10
+introduced 5.5, fixed 7.4</pre><p>Files:</p><ul><li><code>drivers/nvmem/sprd-efuse.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/nvmem/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(NVMEM|NVMEM_SPRD_EFUSE)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-146323" value=yes> Yes</label><label><input type=radio name="CVE-2026-146323" value=no> No</label><label><input type=radio name="CVE-2026-146323" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-143221><legend>17. CVE-2026-143221</legend><p>team: fix promisc/allmulti leak in team_port_add error path</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+team: fix promisc/allmulti leak in team_port_add error path
+
+team_port_add() increments the port&#x27;s promiscuity and allmulti
+counts before calling team_dev_type_check_change(). If the latter
+fails, the error path does not undo these increments, leaving the
+port in promiscuous and allmulti mode even though it was not
+successfully added to the team.
+
+Undo the promiscuity increment under err_set_slave_allmulti and the
+allmulti increment under err_set_dev_type, so each error label only
+reverts what was successfully applied, matching the cleanup performed
+by team_port_del().
+
+With the promiscuity rollback now living under err_set_slave_allmulti,
+the inline dev_set_promiscuity(port_dev, -1) in the dev_set_allmulti()
+failure branch becomes redundant: that branch already jumps to
+err_set_slave_allmulti, which undoes the promiscuity increment. Drop
+the inline call to avoid doing it twice.
+
+Found by source code audit.</pre></details><p>Versions:</p><pre>introduced 5.10.259, fixed 5.10.276
+introduced 5.15.199, fixed 5.15.227
+introduced 6.1.162, fixed 6.1.194
+introduced 6.6.123, fixed 6.6.164
+introduced 6.12.61, fixed 6.12.120
+introduced 6.18, fixed 6.18.66
+introduced 6.18, fixed 7.3.7
+introduced 6.18, fixed 7.4
+introduced 6.17.11, fixed never</pre><p>Files:</p><ul><li><code>drivers/net/team/team_core.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/net/team/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(NET_TEAM)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-143221" value=yes> Yes</label><label><input type=radio name="CVE-2026-143221" value=no> No</label><label><input type=radio name="CVE-2026-143221" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-143550><legend>18. CVE-2026-143550</legend><p>powerpc/eeh: NUL-terminate force recovery input</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+powerpc/eeh: NUL-terminate force recovery input
+
+eeh_force_recover_write() can fill its entire stack buffer from userspace
+and then pass the unterminated data to strncmp() and sscanf(). This can
+make the string helpers read beyond the buffer.
+
+Reserve the last byte and initialize the buffer so every accepted input is
+NUL-terminated. Propagate copy errors before parsing as well.</pre></details><p>Versions:</p><pre>introduced 5.1, fixed 6.1.194
+introduced 5.1, fixed 6.6.164
+introduced 5.1, fixed 6.12.121
+introduced 5.1, fixed 6.18.67
+introduced 5.1, fixed 7.3.8
+introduced 5.1, fixed 7.4</pre><p>Files:</p><ul><li><code>arch/powerpc/kernel/eeh.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/arch/powerpc/kernel/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>no CONFIG option found; read the Makefile</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-143550" value=yes> Yes</label><label><input type=radio name="CVE-2026-143550" value=no> No</label><label><input type=radio name="CVE-2026-143550" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-139633><legend>19. CVE-2026-139633</legend><p>ext2: drain in-flight DIO before buffered write fallback</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+ext2: drain in-flight DIO before buffered write fallback
+
+An asynchronous direct write can remain in flight after the inode lock is
+released.  If another direct write falls back to buffered I/O while the
+first write is still pending, generic_perform_write() can dirty pages
+before the first write completes its post-I/O page cache invalidation.
+The invalidation then finds dirty pages, reports a page cache invalidation
+failure, and records -EIO in the mapping error sequence.  A later fsync()
+therefore returns -EIO.
+
+Commit 15cdefd0c0522f9d5e12d947fa04f4c11649b699 (&quot;ext4: drain
+in-flight DIO before buffered write fallback&quot;) fixed the same race in
+ext4.  Ext2 has an equivalent fallback after iomap_dio_rw() returns
+-ENOTBLK or a short write, but does not drain other in-flight DIO before
+dirtying the page cache.
+
+Wait for in-flight DIO before calling generic_perform_write() in the
+fallback path.
+
+A reproducer using concurrent AIO direct writes and buffered fallback
+triggered the following warning and made a subsequent fsync() return
+-EIO:
+
+  Page cache invalidation failure on direct I/O.  Possible data corruption
+  due to collision with buffered I/O!</pre></details><p>Versions:</p><pre>introduced 6.5, fixed 6.6.163
+introduced 6.5, fixed 6.12.119
+introduced 6.5, fixed 6.18.65
+introduced 6.5, fixed 7.3.6
+introduced 6.5, fixed 7.4</pre><p>Files:</p><ul><li><code>fs/ext2/file.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/fs/ext2/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(EXT2_FS)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-139633" value=yes> Yes</label><label><input type=radio name="CVE-2026-139633" value=no> No</label><label><input type=radio name="CVE-2026-139633" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-143542><legend>20. CVE-2026-143542</legend><p>scsi: mpi3mr: Validate reply frame size bounds</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+scsi: mpi3mr: Validate reply frame size bounds
+
+Firmware provides reply_frame_size in dwords, which the driver multiplies
+by 4 to compute facts.reply_sz (u16). If the reported size exceeds U16_MAX
+/ 4, the multiplication overflows u16 before assignment, causing
+under-allocated DMA reply buffers.
+
+Furthermore, several paths assume a minimal reply frame size:
+
+ - logdata_entry_sz calculations underflow or hit zero when reply_sz &lt;= 20
+   bytes, leading to zero-size allocations and divide-by-zero crashes.
+
+ - Unsolicited status descriptors and fixed replies (such as struct
+   mpi3_iounit_control_reply, 64 bytes) require at least 16 dwords.
+
+Validate reply_frame_size in mpi3mr_issue_iocfacts() to ensure it is within
+[16, U16_MAX / 4] dwords before processing facts data.</pre></details><p>Versions:</p><pre>introduced 5.14, fixed 6.1.194
+introduced 5.14, fixed 6.6.164
+introduced 5.14, fixed 6.12.121
+introduced 5.14, fixed 6.18.67
+introduced 5.14, fixed 7.3.8
+introduced 5.14, fixed 7.4</pre><p>Files:</p><ul><li><code>drivers/scsi/mpi3mr/mpi3mr.h</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/scsi/mpi3mr/Makefile?h=v7.3.6">Makefile</a>)</li><li><code>drivers/scsi/mpi3mr/mpi3mr_fw.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/scsi/mpi3mr/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(SCSI_MPI3MR)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-143542" value=yes> Yes</label><label><input type=radio name="CVE-2026-143542" value=no> No</label><label><input type=radio name="CVE-2026-143542" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-161627><legend>21. CVE-2026-161627</legend><p>s390/dasd: Don&#x27;t trust userspace-supplied result field in format check</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+s390/dasd: Don&#x27;t trust userspace-supplied result field in format check
+
+BIODASDCHECKFMT used to copy the entire format_check_t struct from
+userspace, including the result/unit/rec/num_records/blksize/
+key_length fields that are output fields only.
+dasd_eckd_format_evaluate_tracks() relies on cdata-&gt;result being zero
+to decide whether to apply an index correction (i--/pos--) after a
+successful check. A caller that pre-sets result to a non-zero value
+can suppress that correction, leaving pos advanced past the last valid
+entry; the (partially out-of-bounds) fmt_buffer[pos] fields are then
+copied back to userspace, leaking heap contents.
+
+Only expect is an Input field; copy just that member in and zero
+the rest of cdata.</pre></details><p>Versions:</p><pre>introduced 4.7, fixed 5.10.276
+introduced 4.7, fixed 5.15.227
+introduced 4.7, fixed 6.1.194
+introduced 4.7, fixed 6.6.164
+introduced 4.7, fixed 6.12.120
+introduced 4.7, fixed 6.18.66
+introduced 4.7, fixed 7.3.7
+introduced 4.7, fixed 7.4</pre><p>Files:</p><ul><li><code>drivers/s390/block/dasd_ioctl.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/s390/block/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(S390)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-161627" value=yes> Yes</label><label><input type=radio name="CVE-2026-161627" value=no> No</label><label><input type=radio name="CVE-2026-161627" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-74652><legend>22. CVE-2026-74652</legend><p>serial: amba-pl011: cancel RS485 hrtimers after freeing IRQ</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+serial: amba-pl011: cancel RS485 hrtimers after freeing IRQ
+
+The RS485 trigger hrtimers are embedded in the devm-managed port and can
+fire after it is freed. The IRQ handler can arm a timer, so free the IRQ
+first and then cancel both timers.
+
+Complete the RS485 stop without arming a timer, and cancel the timers
+in remove() for the suspend-then-unbind path, where shutdown is not
+called.
+
+This issue was found by an in-house static analysis tool.</pre></details><p>Versions:</p><pre>introduced 6.14, fixed 6.18.45
+introduced 6.14, fixed 7.1.9
+introduced 6.14, fixed 7.2</pre><p>Files:</p><ul><li><code>drivers/tty/serial/amba-pl011.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/tty/serial/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(SERIAL_AMBA_PL011)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-74652" value=yes> Yes</label><label><input type=radio name="CVE-2026-74652" value=no> No</label><label><input type=radio name="CVE-2026-74652" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-161620><legend>23. CVE-2026-161620</legend><p>tracing/probes: Reject array count on non-dereference string sources</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+tracing/probes: Reject array count on non-dereference string sources
+
+The runtime array loop (FETCH_OP_LP_ARRAY) for string types requires a
+preceding memory dereference instruction so it can advance the pointer
+address on each iteration. Non-dereference string sources such as $comm,
+immediate strings, and eprobe event fields cannot be indexed as pointer
+arrays, but finalize_fetch_insn() still accepts an array count on them
+and emits an invalid FETCH_OP_LP_ARRAY sequence.
+
+Reject string array counts when the preceding operation is not a memory
+dereference.</pre></details><p>Versions:</p><pre>introduced 4.20, fixed 6.1.194
+introduced 4.20, fixed 6.6.164
+introduced 4.20, fixed 6.12.120
+introduced 4.20, fixed 6.18.66
+introduced 4.20, fixed 7.3.7
+introduced 4.20, fixed 7.4</pre><p>Files:</p><ul><li><code>kernel/trace/trace_probe.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/kernel/trace/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(FUNCTION_TRACER|PROBE_EVENTS|RETHOOK|RING_BUFFER|TRACEPOINTS|TRACE_CLOCK|TRACING)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-161620" value=yes> Yes</label><label><input type=radio name="CVE-2026-161620" value=no> No</label><label><input type=radio name="CVE-2026-161620" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-143687><legend>24. CVE-2026-143687</legend><p>bpf: Require CAP_PERFMON for the dump of all storages of sockets</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+bpf: Require CAP_PERFMON for the dump of all storages of sockets
+
+inet_diag dumps values of all sk_storage maps when the request names no
+map. It takes CAP_BPF and no fd. These are data of other programs, and
+tracing programs keep addresses and memory of the kernel there.
+
+Ask for CAP_PERFMON. &quot;ss --bpf-maps&quot; needs it then. A request with fds of
+maps works as before.</pre></details><p>Versions:</p><pre>introduced 5.8, fixed 6.1.195
+introduced 5.8, fixed 6.6.165
+introduced 5.8, fixed 6.12.122
+introduced 5.8, fixed 6.18.68
+introduced 5.8, fixed 7.3.8
+introduced 5.8, fixed 7.4</pre><p>Files:</p><ul><li><code>net/core/bpf_sk_storage.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/net/core/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(BPF_SYSCALL|NET)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-143687" value=yes> Yes</label><label><input type=radio name="CVE-2026-143687" value=no> No</label><label><input type=radio name="CVE-2026-143687" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-143615><legend>25. CVE-2026-143615</legend><p>dma: swiotlb: Properly tear down the default pool on exit</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+dma: swiotlb: Properly tear down the default pool on exit
+
+With CONFIG_SWIOTLB_DYNAMIC enabled, the default memory pool is added to
+the io_tlb_default_mem.pools RCU list during initialization. When an IOMMU
+takes over DMA translation, swiotlb_exit() tears the default pool down and
+clears it with memset(), but leaves its node on the pools list. The list
+then contains a zeroed entry with a NULL next pointer, and any later walk
+of the list, for example mem_used() when reading the io_tlb_used debugfs
+file, dereferences an invalid pointer and crashes.
+
+swiotlb_exit() also leaves the io_tlb_default_mem fields that describe
+the pool. io_tlb_default_mem.nslabs and can_grow stay set, so
+is_swiotlb_allocated() and is_swiotlb_active() keep returning true, and
+swiotlb_find_slots() can schedule dynamic pool allocation after teardown.
+Without CONFIG_SWIOTLB_DYNAMIC, a later mapping can reach the zeroed
+defpool and hit BUG_ON(area_index &gt;= pool-&gt;nareas). Before the pool data
+was split out of struct io_tlb_mem, swiotlb_exit() cleared the whole
+structure, including nslabs.
+
+Clear can_grow and cancel any pending dyn_alloc work, then remove the
+default pool from the list and subtract its slots from nslabs, and wait
+for an RCU grace period before clearing it, so that no reader can still
+see it. Without CONFIG_SWIOTLB_DYNAMIC, reset nslabs directly.
+
+As a result, with CONFIG_SWIOTLB_DYNAMIC swiotlb no longer silently keeps
+working through dynamic or transient pools after an IOMMU has turned it
+off, so for example dma-iommu bouncing for untrusted devices reports that
+bounce buffers are inactive, as it did before the dynamic pools support.</pre></details><p>Versions:</p><pre>introduced 6.6, fixed 6.6.164
+introduced 6.6, fixed 6.12.121
+introduced 6.6, fixed 6.18.67
+introduced 6.6, fixed 7.3.8
+introduced 6.6, fixed 7.4</pre><p>Files:</p><ul><li><code>kernel/dma/swiotlb.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/kernel/dma/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(SWIOTLB)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-143615" value=yes> Yes</label><label><input type=radio name="CVE-2026-143615" value=no> No</label><label><input type=radio name="CVE-2026-143615" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-143522><legend>26. CVE-2026-143522</legend><p>net: prevent receive header offset overflow during decapsulation</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+net: prevent receive header offset overflow during decapsulation
+
+Repeated decapsulation can leave skb-&gt;data far from skb-&gt;head while
+the remaining packet data is still valid. Since the skb header positions
+are 16-bit offsets, a later header update can truncate and make header
+access use unrelated bytes and eventually crash.
+
+Limit receive headroom to 32 KiB. This is well beyond the headroom of
+normal packets while allowing the networking stack to pull enough
+headers in a single pass without overflowing 16-bit header offsets.
+
+Tunnel decapsulation re-enters __netif_receive_skb_core(), so its check
+protects nested IPIP and GRE. FOU and GUE bypass receive core, so check
+their IPv4 and IPv6 resubmission paths too. Together, these checks
+prevent 16-bit header-offset truncation in cases of repeated
+decapsulation.
+
+Report these rejections with the SKB_RX_HEADROOM drop reason.</pre></details><p>Versions:</p><pre>introduced 3.11, fixed 6.1.194
+introduced 3.11, fixed 6.6.164
+introduced 3.11, fixed 6.12.121
+introduced 3.11, fixed 6.18.67
+introduced 3.11, fixed 7.3.8
+introduced 3.11, fixed 7.4</pre><p>Files:</p><ul><li><code>include/linux/skbuff.h</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/include/linux/Makefile?h=v7.3.6">Makefile</a>)</li><li><code>include/net/dropreason-core.h</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/include/net/Makefile?h=v7.3.6">Makefile</a>)</li><li><code>net/core/dev.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/net/core/Makefile?h=v7.3.6">Makefile</a>)</li><li><code>net/ipv4/ip_input.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/net/ipv4/Makefile?h=v7.3.6">Makefile</a>)</li><li><code>net/ipv6/ip6_input.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/net/ipv6/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(INET|IPV6|NET)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-143522" value=yes> Yes</label><label><input type=radio name="CVE-2026-143522" value=no> No</label><label><input type=radio name="CVE-2026-143522" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-143138><legend>27. CVE-2026-143138</legend><p>net: gro: avoid parsing headers from shared fragments</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+net: gro: avoid parsing headers from shared fragments
+
+When an skb has an empty linear head, skb_gro_reset_offset() can expose
+the first page fragment directly to GRO header parsers. For an
+SKBFL_SHARED_FRAG skb, those bytes may still be writable through a file
+mapping. Headers validated during receive can therefore differ from the
+headers later copied into the linear head and used during completion.
+
+For example, changing an IPv6 destination-options length between the
+short and full header fetches in ipv6_gro_pull_exthdrs() can make
+ipv6_gro_complete() pass an out-of-bounds offset to udp6_gro_complete().
+A userspace reproducer triggered a KASAN slab-out-of-bounds read there
+on an unmodified kernel as UID 1000. The same completion path can write
+the UDP checksum and length through the invalid offset. The packet has
+trusted TCP GSO metadata and spliced file data, so it reaches completion
+without an skb zerocopy destructor or a second GRO packet.
+
+Disable the direct-fragment fast path for skbs with externally writable
+fragments. With an empty linear head, frag0_len remains zero, so
+skb_gro_header_slow() pulls each required header into the linear head
+before it is inspected. Subsequent pulls preserve the validated prefix.
+This covers both gro_receive_skb() and napi_gro_frags(), including other
+protocols using the same helpers. Linear headers and private fragments
+retain their existing fast paths.
+
+Codex assisted with review of the supplied report, reproducer and draft
+fix, related-path analysis, and this changelog. The patched
+net/core/gro.o builds with W=1 using the supplied x86-64 configuration,
+allyesconfig and allmodconfig. The fix was checked by code-path analysis;
+the reproducer and kernel selftests have not been run on a booted
+patched kernel.
+
+The issue was found by an LLM.</pre></details><p>Versions:</p><pre>introduced 6.6.31, fixed 6.6.165
+introduced 6.8, fixed 6.12.120
+introduced 6.8, fixed 6.18.66
+introduced 6.8, fixed 7.3.7
+introduced 6.8, fixed 7.4</pre><p>Files:</p><ul><li><code>net/core/gro.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/net/core/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(NET)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-143138" value=yes> Yes</label><label><input type=radio name="CVE-2026-143138" value=no> No</label><label><input type=radio name="CVE-2026-143138" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-157549><legend>28. CVE-2026-157549</legend><p>bonding: reject IEEE 802.15.4 and 6LoWPAN devices in bond_enslave</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+bonding: reject IEEE 802.15.4 and 6LoWPAN devices in bond_enslave
+
+When the first non-Ethernet slave is enslaved to a bond,
+bond_setup_by_slave() copies slave_dev-&gt;type to the bond device.
+However, the bonding driver does not set up subsystem-specific
+mid-layer contexts or private structures:
+
+1. IEEE 802.15.4 routines (such as ieee802154_llsec_dump_table(),
+   nl-phy.c, and socket callbacks) identify WPAN devices by dev-&gt;type
+   alone and unconditionally dereference dev-&gt;ieee802154_ptr and
+   dev-&gt;ml_priv (ieee802154_mlme_ops). Because bonding never allocates
+   these, this results in a NULL pointer dereference.
+
+2. The 6LoWPAN netdevice notifier (lowpan_event()) identifies devices
+   by dev-&gt;type == ARPHRD_6LOWPAN and treats netdev_priv(dev) as
+   struct lowpan_dev. On a bond master, netdev_priv() is struct bonding,
+   so writes to lowpan_dev(dev)-&gt;ctx.table flags on events like
+   NETDEV_DOWN corrupt the bonding driver&#x27;s private state.
+
+The team driver closed an identical gap in commit 9043be310c6a (&quot;team:
+reject CAN, IEEE 802.15.4 and 6LoWPAN devices in team_port_add&quot;). Bonding
+previously only blocked CAN devices in commit 8ba68464e478 (&quot;bonding:
+refuse to enslave CAN devices&quot;).
+
+Reject ARPHRD_IEEE802154, ARPHRD_IEEE802154_MONITOR, and ARPHRD_6LOWPAN
+devices in bond_enslave().</pre></details><p>Versions:</p><pre>introduced 2.6.24, fixed 6.1.196
+introduced 2.6.24, fixed 6.6.166
+introduced 2.6.24, fixed 6.12.123
+introduced 2.6.24, fixed 6.18.69
+introduced 2.6.24, fixed 7.3.10
+introduced 2.6.24, fixed 7.4</pre><p>Files:</p><ul><li><code>drivers/net/bonding/bond_main.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/net/bonding/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(BONDING)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-157549" value=yes> Yes</label><label><input type=radio name="CVE-2026-157549" value=no> No</label><label><input type=radio name="CVE-2026-157549" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-143519><legend>29. CVE-2026-143519</legend><p>net: usb: smsc75xx: reject frames without a full header and FCS</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+net: usb: smsc75xx: reject frames without a full header and FCS
+
+smsc75xx_rx_fixup() takes the frame length from the RX command word
+supplied by the device and strips the FCS by using &quot;size - 4&quot; for the
+allocation, skb_put() and memcpy() of each frame that is not the last
+one in the URB.  The length is only checked against an upper bound and
+against skb-&gt;len, so a device can report a length field of 2..5, which
+gives a size of 0..3 after RXW_PADDING is subtracted.
+
+size is a u32, so &quot;size - 4&quot; then wraps to 0xfffffffc..0xffffffff.
+__netdev_alloc_skb() adds NET_SKB_PAD to the unsigned length, which
+wraps back to a small value and the allocation succeeds.  skb_put()
+adds the length to the 32-bit skb-&gt;tail and skb-&gt;len, which also wrap,
+so the skb_over_panic() check does not fire.  The following memcpy()
+then tries to copy almost 4 GiB from the URB buffer into that small
+allocation and writes far beyond it.
+
+A malicious or malfunctioning USB device can use this to corrupt
+kernel memory or crash the machine.
+
+A frame that holds an FCS but less than an Ethernet header is not
+valid either.  usbnet drops it when it is the last frame in the URB,
+but the other frames go straight to usbnet_skb_return(), where
+eth_type_trans() reads an Ethernet header that was never copied into
+the new skb.
+
+Reject frames that are too short to hold an Ethernet header and an
+FCS, which covers both cases with one check.
+
+The driver does not set FLAG_RX_ASSEMBLE, so usbnet already counts
+rx_errors when smsc75xx_rx_fixup() returns 0.  Also count
+rx_length_errors for these frames, as usbnet does for the short frames
+it drops itself.
+
+Found by LLM-assisted source review.</pre></details><p>Versions:</p><pre>introduced 6.10, fixed 6.12.121
+introduced 6.10, fixed 6.18.67
+introduced 6.10, fixed 7.3.8
+introduced 6.10, fixed 7.4</pre><p>Files:</p><ul><li><code>drivers/net/usb/smsc75xx.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/net/usb/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(USB_NET_DRIVERS|USB_NET_SMSC75XX)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-143519" value=yes> Yes</label><label><input type=radio name="CVE-2026-143519" value=no> No</label><label><input type=radio name="CVE-2026-143519" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-157630><legend>30. CVE-2026-157630</legend><p>bnxt_en: stop DMA before releasing rings the firmware did not free</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+bnxt_en: stop DMA before releasing rings the firmware did not free
+
+When HWRM_RING_FREE is not answered, bnxt_hwrm_ring_free() clears
+fw_ring_id and __bnxt_close_nic() goes on to call bnxt_free_mem(), which
+unmaps the ring memory and the RX buffers that the FW may still be
+using.
+
+This is reachable in production. On a BCM57504 the first sign is the TX
+watchdog; the close that follows times out a subset of its RING_FREEs and
+the driver releases those rings anyway:
+
+  05:30:12  NETDEV WATCHDOG: transmit queue 0 timed out 6073 ms
+  05:30:12  Resp cmpl intr err msg: 0x51                  x20
+  05:30:12  hwrm_ring_free type 1 failed                  x12
+  05:30:12  hwrm_ring_free type 2 failed                  x8
+  05:30:12  AMD-Vi: IO_PAGE_FAULT  x3
+
+Count the TX, RX and AGG rings whose RING_FREE got no response and
+report that to the caller, which stops DMA before the ring memory is
+released. This is skipped during a firmware reset or after a fatal
+firmware error, where the reset path already handles the device.
+
+The device stays unusable until the driver is rebound.</pre></details><p>Versions:</p><pre>introduced 4.5, fixed 6.18.69
+introduced 4.5, fixed 7.3.10
+introduced 4.5, fixed 7.4</pre><p>Files:</p><ul><li><code>drivers/net/ethernet/broadcom/bnxt/bnxt.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/net/ethernet/broadcom/bnxt/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(BNXT|ETHERNET|NET_VENDOR_BROADCOM)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-157630" value=yes> Yes</label><label><input type=radio name="CVE-2026-157630" value=no> No</label><label><input type=radio name="CVE-2026-157630" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-143213><legend>31. CVE-2026-143213</legend><p>fbnic: Wait for the outbound flush to complete on mailbox teardown</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+fbnic: Wait for the outbound flush to complete on mailbox teardown
+
+The fbnic_mbx_reset_desc_ring function drops bus mastering and arms the
+outbound flush for its ring: the write flush for the Rx ring and the
+read flush for the Tx ring. Nothing waits for that flush to finish.
+The fbnic_mbx_clean_desc_ring function goes straight on to unmap and
+free the ring&#x27;s buffers, so a device read of a Tx buffer, or a write to
+an Rx buffer, can still be outstanding after the buffer is gone. With
+an IOMMU it can also target an IOVA that has been unmapped or reused.
+
+The PUL link reset status register reports when each direction&#x27;s flush
+has drained. Poll the done bit for the ring&#x27;s direction after arming
+the flush and before freeing its buffers. The flush only has to retire
+what the outbound path already holds; the 1ms cap keeps a wedged device
+from spinning.
+
+Every caller of the fbnic_mbx_clean function runs with the datapath
+already down, which matters because the read flush covers all
+outstanding reads, not just the mailbox ones. A device that has lost
+its link reads back as all ones, so the done bit appears set and the
+poll ends on the first pass.</pre></details><p>Versions:</p><pre>introduced 6.12.29, fixed 6.12.120
+introduced 6.15, fixed 6.18.66
+introduced 6.15, fixed 7.3.7
+introduced 6.15, fixed 7.4
+introduced 6.14.7, fixed never</pre><p>Files:</p><ul><li><code>drivers/net/ethernet/meta/fbnic/fbnic_csr.h</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/net/ethernet/meta/fbnic/Makefile?h=v7.3.6">Makefile</a>)</li><li><code>drivers/net/ethernet/meta/fbnic/fbnic_fw.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/net/ethernet/meta/fbnic/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(ETHERNET|FBNIC|NET_VENDOR_META)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-143213" value=yes> Yes</label><label><input type=radio name="CVE-2026-143213" value=no> No</label><label><input type=radio name="CVE-2026-143213" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-157614><legend>32. CVE-2026-157614</legend><p>btrfs: fix zeroing tail of copied inline extent when reflinking</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+btrfs: fix zeroing tail of copied inline extent when reflinking
+
+When the fs block size is smaller than the page size or we are using large
+folios, we are zeroing the tail part of a block in the wrong range of the
+folio because we are not taking into account that the folio can contain
+multiple blocks. That is, we are ignoring the offset in the folio for
+the end offset of the inline extent&#x27;s data.
+
+Fix this by computing the correct folio offset.</pre></details><p>Versions:</p><pre>introduced 5.14, fixed 6.12.123
+introduced 5.14, fixed 6.18.69
+introduced 5.14, fixed 7.3.10
+introduced 5.14, fixed 7.4</pre><p>Files:</p><ul><li><code>fs/btrfs/reflink.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/fs/btrfs/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(BTRFS_FS)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-157614" value=yes> Yes</label><label><input type=radio name="CVE-2026-157614" value=no> No</label><label><input type=radio name="CVE-2026-157614" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2025-40130><legend>33. CVE-2025-40130</legend><p>scsi: ufs: core: Fix data race in CPU latency PM QoS request handling</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+scsi: ufs: core: Fix data race in CPU latency PM QoS request handling
+
+The cpu_latency_qos_add/remove/update_request interfaces lack internal
+synchronization by design, requiring the caller to ensure thread safety.
+The current implementation relies on the &#x27;pm_qos_enabled&#x27; flag, which is
+insufficient to prevent concurrent access and cannot serve as a proper
+synchronization mechanism. This has led to data races and list
+corruption issues.
+
+A typical race condition call trace is:
+
+[Thread A]
+ufshcd_pm_qos_exit()
+  --&gt; cpu_latency_qos_remove_request()
+    --&gt; cpu_latency_qos_apply();
+      --&gt; pm_qos_update_target()
+        --&gt; plist_del              &lt;--(1) delete plist node
+    --&gt; memset(req, 0, sizeof(*req));
+  --&gt; hba-&gt;pm_qos_enabled = false;
+
+[Thread B]
+ufshcd_devfreq_target
+  --&gt; ufshcd_devfreq_scale
+    --&gt; ufshcd_scale_clks
+      --&gt; ufshcd_pm_qos_update     &lt;--(2) pm_qos_enabled is true
+        --&gt; cpu_latency_qos_update_request
+          --&gt; pm_qos_update_target
+            --&gt; plist_del          &lt;--(3) plist node use-after-free
+
+Introduces a dedicated mutex to serialize PM QoS operations, preventing
+data races and ensuring safe access to PM QoS resources, including sysfs
+interface reads.</pre></details><p>Versions:</p><pre>introduced 6.9, fixed 6.12.114
+introduced 6.9, fixed 6.17.3
+introduced 6.9, fixed 6.18</pre><p>Files:</p><ul><li><code>drivers/ufs/core/ufs-sysfs.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/ufs/core/Makefile?h=v7.3.6">Makefile</a>)</li><li><code>drivers/ufs/core/ufshcd.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/ufs/core/Makefile?h=v7.3.6">Makefile</a>)</li><li><code>include/ufs/ufshcd.h</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/include/ufs/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(SCSI_UFSHCD)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2025-40130" value=yes> Yes</label><label><input type=radio name="CVE-2025-40130" value=no> No</label><label><input type=radio name="CVE-2025-40130" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-146202><legend>34. CVE-2026-146202</legend><p>net: zero the tail of ha-&gt;addr when allocating address list entries</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+net: zero the tail of ha-&gt;addr when allocating address list entries
+
+__hw_addr_create() allocates entries with kmalloc() and initializes only
+addr_len bytes of ha-&gt;addr, but the dump paths emit each entry using the
+current dev-&gt;addr_len, so an entry created with a smaller addr_len is
+dumped with an uninitialized tail.
+
+dev-&gt;addr_len can grow at runtime and nothing flushes the lists.  While
+addr_len is 0 every addition collapses into one node, because
+__hw_addr_add_ex() compares zero bytes, so the test adds one zero-length
+multicast entry to each of 64 tun devices and switches them to
+ARPHRD_IP6GRE (addr_len 16).  RTM_GETMULTICAST then returned 64 entries
+of 16 bytes, 37 with non-zero bytes and 21 starting with a kernel heap
+pointer (e.g. 0xffff8188_04857ee0).  tun has to flush dev-&gt;uc and
+dev-&gt;mc in TUNSETLINK as well, which is a separate patch; qmi_wwan raw
+IP mode and the HDLC attach/detach paths change addr_len in the same
+way, so tun is not the only case.
+
+Allocate with kzalloc() so the tail is zeroed at creation; the explicit
+ha-&gt;sync_cnt = 0 then becomes redundant.
+
+Found by an automated static analysis scan (Tencent CodeBuddy Security)
+and triggered at runtime on v7.4-rc3 as an unprivileged user.</pre></details><p>Versions:</p><pre>introduced 5.12, fixed 6.1.195
+introduced 5.12, fixed 6.6.165
+introduced 5.12, fixed 6.12.122
+introduced 5.12, fixed 6.18.68
+introduced 5.12, fixed 7.3.9
+introduced 5.12, fixed 7.4
+introduced 4.4.267, fixed never
+introduced 4.9.267, fixed never
+introduced 4.14.231, fixed never
+introduced 4.19.187, fixed never
+introduced 5.4.112, fixed never
+introduced 5.10.30, fixed never
+introduced 5.11.14, fixed never</pre><p>Files:</p><ul><li><code>net/core/dev_addr_lists.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/net/core/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(NET)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-146202" value=yes> Yes</label><label><input type=radio name="CVE-2026-146202" value=no> No</label><label><input type=radio name="CVE-2026-146202" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-146266><legend>35. CVE-2026-146266</legend><p>smb: smbdirect: use separate cqes for MR registration and invalidation</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+smb: smbdirect: use separate cqes for MR registration and invalidation
+
+smbdirect_connection_register_mr_io() posts a signaled IB_WR_REG_MR
+with mr-&gt;cqe.done = smbdirect_connection_mr_io_register_done, and
+smbdirect_connection_deregister_mr_io() reused the same mr-&gt;cqe for
+IB_WR_LOCAL_INV, overwriting cqe.done with
+smbdirect_connection_mr_io_local_inv_done.
+
+If the deregistration happens before the REG_MR completion was
+polled, that completion already ran local_inv_done(): it set the mr
+to SMBDIRECT_MR_INVALIDATED and completed invalidate_done too early,
+so the mr went back to SMBDIRECT_MR_READY (and ready.count++) while
+the LOCAL_INV was still outstanding. Its real completion later set the
+already reused mr to SMBDIRECT_MR_INVALIDATED again, leaving
+ready.count counting mrs that are no longer READY, which can make
+smbdirect_connection_get_mr_io() spin forever.
+
+Rename mr-&gt;cqe to mr-&gt;reg_cqe and add a separate mr-&gt;inv_cqe for the
+LOCAL_INV.</pre></details><p>Versions:</p><pre>introduced 4.16, fixed 6.18.71
+introduced 4.16, fixed 7.3.10
+introduced 4.16, fixed 7.4</pre><p>Files:</p><ul><li><code>fs/smb/smbdirect/mr.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/fs/smb/smbdirect/Makefile?h=v7.3.6">Makefile</a>)</li><li><code>fs/smb/smbdirect/socket.h</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/fs/smb/smbdirect/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(SMBDIRECT|SMBFS)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-146266" value=yes> Yes</label><label><input type=radio name="CVE-2026-146266" value=no> No</label><label><input type=radio name="CVE-2026-146266" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-146298><legend>36. CVE-2026-146298</legend><p>perf/core: Don&#x27;t let BPF programs read an uninitialized sample address</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+perf/core: Don&#x27;t let BPF programs read an uninitialized sample address
+
+A BPF program attached to a perf event gets a struct
+bpf_perf_event_data, and reading its addr field turns into a load from
+the perf_sample_data the sample is being assembled in. The verifier
+allows that load no matter which fields the event samples.
+
+perf_sample_data_init() used to store the address unconditionally, so
+the program read 0 when there was none. To touch fewer cachelines, it
+now stores the address only when it is non-zero, and
+perf_prepare_sample() fills it in only when the event samples it
+(PERF_SAMPLE_ADDR, PHYS_ADDR or DATA_PAGE_SIZE). For all other events,
+including context switches, cpu-clock and hardware counters like
+cycles, the program reads whatever was left in that stack slot, often a
+kernel pointer.
+
+Kernels built with CONFIG_INIT_STACK_ALL_ZERO, the default when the
+compiler supports it, mostly hide this by clearing the struct on
+function entry. With INIT_STACK_ALL_PATTERN the program reads the fill
+pattern instead.
+
+Clear the address before running the program if nobody filled it in,
+the same way the SIGTRAP path already checks PERF_SAMPLE_ADDR before
+using it. Events without a BPF program are not affected.</pre></details><p>Versions:</p><pre>introduced 6.1, fixed 6.6.166
+introduced 6.1, fixed 6.12.123
+introduced 6.1, fixed 6.18.69
+introduced 6.1, fixed 7.3.10
+introduced 6.1, fixed 7.4</pre><p>Files:</p><ul><li><code>kernel/events/core.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/kernel/events/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(PERF_EVENTS)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-146298" value=yes> Yes</label><label><input type=radio name="CVE-2026-146298" value=no> No</label><label><input type=radio name="CVE-2026-146298" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-143078><legend>37. CVE-2026-143078</legend><p>LoongArch: kexec_file: Fix elf_headers memory leak in retry loop</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+LoongArch: kexec_file: Fix elf_headers memory leak in retry loop
+
+A retry allocates new elf headers and overwrites image-&gt;elf_headers,
+leaking the previous buffer. Free it before assigning here.</pre></details><p>Versions:</p><pre>introduced 6.18, fixed 6.18.66
+introduced 6.18, fixed 7.3.7
+introduced 6.18, fixed 7.4</pre><p>Files:</p><ul><li><code>arch/loongarch/kernel/machine_kexec_file.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/arch/loongarch/kernel/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>no CONFIG option found; read the Makefile</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-143078" value=yes> Yes</label><label><input type=radio name="CVE-2026-143078" value=no> No</label><label><input type=radio name="CVE-2026-143078" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-43216><legend>38. CVE-2026-43216</legend><p>net: Drop the lock in skb_may_tx_timestamp()</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+net: Drop the lock in skb_may_tx_timestamp()
+
+skb_may_tx_timestamp() may acquire sock::sk_callback_lock. The lock must
+not be taken in IRQ context, only softirq is okay. A few drivers receive
+the timestamp via a dedicated interrupt and complete the TX timestamp
+from that handler. This will lead to a deadlock if the lock is already
+write-locked on the same CPU.
+
+Taking the lock can be avoided. The socket (pointed by the skb) will
+remain valid until the skb is released. The -&gt;sk_socket and -&gt;file
+member will be set to NULL once the user closes the socket which may
+happen before the timestamp arrives.
+If we happen to observe the pointer while the socket is closing but
+before the pointer is set to NULL then we may use it because both
+pointer (and the file&#x27;s cred member) are RCU freed.
+
+Drop the lock. Use READ_ONCE() to obtain the individual pointer. Add a
+matching WRITE_ONCE() where the pointer are cleared.</pre></details><p>Versions:</p><pre>introduced 4.0, fixed 5.10.261
+introduced 4.0, fixed 5.15.212
+introduced 4.0, fixed 6.1.178
+introduced 4.0, fixed 6.6.145
+introduced 4.0, fixed 6.12.95
+introduced 4.0, fixed 6.18.16
+introduced 4.0, fixed 6.19.6
+introduced 4.0, fixed 7.0</pre><p>Files:</p><ul><li><code>include/net/sock.h</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/include/net/Makefile?h=v7.3.6">Makefile</a>)</li><li><code>net/core/skbuff.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/net/core/Makefile?h=v7.3.6">Makefile</a>)</li><li><code>net/socket.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/net/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(NET)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-43216" value=yes> Yes</label><label><input type=radio name="CVE-2026-43216" value=no> No</label><label><input type=radio name="CVE-2026-43216" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-161726><legend>39. CVE-2026-161726</legend><p>net/mlx5: Fix left shift overflow calculating sf_bar_length</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+net/mlx5: Fix left shift overflow calculating sf_bar_length
+
+If the log_min_sf_size firmware capability is &gt;= 20, the calculation of
+sf_bar_length overflows [1]. Use BIT_ULL which cast the calculation to
+unsigned long long.
+
+[1]
+[] ------------[ cut here ]------------
+[] UBSAN: shift-out-of-bounds in
+   drivers/net/ethernet/mellanox/mlx5/core/sf/dev/dev.c:346:27
+[] shift exponent 34 is too large for 32-bit type &#x27;int&#x27;
+[] Tainted: [O]=OOT_MODULE, [E]=UNSIGNED_MODULE
+[] Hardware name: Nvidia BlueField-4/BlueField-4, BIOS 26.07.3 20260708
+[] Workqueue: events work_for_cpu_fn
+[] Call trace:
+[] show_stack+0x24/0x50 (C)
+[]  dump_stack_lvl+0x80/0x140
+[]  dump_stack+0x1c/0x38
+[]  __ubsan_handle_shift_out_of_bounds+0x154/0x260
+[]  mlx5_sf_dev_table_create+0x4e0/0x4f0 [mlx5_core]
+[]  mlx5_load+0x108/0x3e0 [mlx5_core]
+[]  mlx5_init_one_devl_locked+0x3d0/0x820 [mlx5_core]
+[]  probe_one+0x444/0x618 [mlx5_core]
+[]  local_pci_probe+0x4c/0xe0
+[]  work_for_cpu_fn+0x28/0x58
+[]  process_one_work+0x178/0x430
+[]  worker_thread+0x310/0x430
+[]  kthread+0x114/0x130
+[]  ret_from_fork+0x10/0x20
+[] ---[ end trace ]---</pre></details><p>Versions:</p><pre>introduced 5.12, fixed 6.1.195
+introduced 5.12, fixed 6.6.165
+introduced 5.12, fixed 6.12.122
+introduced 5.12, fixed 6.18.68
+introduced 5.12, fixed 7.3.9
+introduced 5.12, fixed 7.4</pre><p>Files:</p><ul><li><code>drivers/net/ethernet/mellanox/mlx5/core/sf/dev/dev.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/net/ethernet/mellanox/mlx5/core/sf/dev/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(ETHERNET|MLX5_CORE|MLX5_SF|NET_VENDOR_MELLANOX)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-161726" value=yes> Yes</label><label><input type=radio name="CVE-2026-161726" value=no> No</label><label><input type=radio name="CVE-2026-161726" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-146224><legend>40. CVE-2026-146224</legend><p>KVM: arm64: vgic: Linearise AP list pruning process</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+KVM: arm64: vgic: Linearise AP list pruning process
+
+The algorithm used to prune IRQs sitting in the AP list has a quadratic
+complexity, as any concurrent change in the list results in a restart of
+the processing. The locking is also rather complicated, as we have to
+take the locks for both source and target vcpus, plus the per-irq lock.
+
+While this has served us well so far, people are finding new and amusing
+ways to abuse the locking and perform a DoS on the host. Not fun.
+
+Instead, switch to a linear approach where potentially moved IRQs are
+taken off the AP list and then dispatched onto their new targets. This
+simplifies the locking (only one vcpu lock at any given time), and only
+the interrupts that have been changed during that process are evaluated
+again. This allows the pruning process to converge much quicker.</pre></details><p>Versions:</p><pre>introduced 4.7, fixed 6.1.195
+introduced 4.7, fixed 6.6.165
+introduced 4.7, fixed 6.12.122
+introduced 4.7, fixed 6.18.68
+introduced 4.7, fixed 7.3.9
+introduced 4.7, fixed 7.4</pre><p>Files:</p><ul><li><code>arch/arm64/kvm/vgic/vgic.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/arch/arm64/kvm/vgic/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>no CONFIG option found; read the Makefile</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-146224" value=yes> Yes</label><label><input type=radio name="CVE-2026-146224" value=no> No</label><label><input type=radio name="CVE-2026-146224" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-146160><legend>41. CVE-2026-146160</legend><p>vsock/vmci: reject datagram binds in local network namespaces</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+vsock/vmci: reject datagram binds in local network namespaces
+
+VMCI already rejects datagram sends from local network namespaces, but a
+datagram bind still creates a receive handle in VMCI&#x27;s global port space.
+A VMCI sender outside the namespace can therefore deliver to the local
+socket. Its handle also prevents a global-namespace socket from binding
+the same port.
+
+Reject VMCI datagram binds in local namespaces. No namespace-local
+datagram transport exists, so EOPNOTSUPP reflects the available receive
+paths. The receive callback also rejects any local-mode socket as a
+defensive check.
+
+In a KASAN/lockdep QEMU guest, a reproducer observed cross-namespace
+delivery and the global port collision before the fix. After the fix,
+local bind returns EOPNOTSUPP, the global bind succeeds, and a global
+VMCI datagram still reaches the global socket.</pre></details><p>Versions:</p><pre>introduced 7.0, fixed 7.3.9
+introduced 7.0, fixed 7.4</pre><p>Files:</p><ul><li><code>net/vmw_vsock/vmci_transport.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/net/vmw_vsock/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(NET|VMWARE_VMCI_VSOCKETS|VSOCKETS)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-146160" value=yes> Yes</label><label><input type=radio name="CVE-2026-146160" value=no> No</label><label><input type=radio name="CVE-2026-146160" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-89468><legend>42. CVE-2026-89468</legend><p>power: supply: lp8788-charger: fix use-after-free on remove</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+power: supply: lp8788-charger: fix use-after-free on remove
+
+lp8788_charger_remove() flushes charger_work before unregistering the
+IRQs. An IRQ thread can queue charger_work after flush_work() has
+returned. The work can then run after devres frees pchg and dereference
+it in lp8788_charger_event().
+
+Unregister the IRQs first. free_irq() waits for any running threaded
+handler, so no handler can queue more work afterwards. Then use
+cancel_work_sync() to cancel pending work or wait for running work to
+finish.
+
+This issue was found by an in-house static analysis tool.</pre></details><p>Versions:</p><pre>introduced 3.7, fixed 6.1.191
+introduced 3.7, fixed 6.6.160
+introduced 3.7, fixed 6.12.109
+introduced 3.7, fixed 6.18.50
+introduced 3.7, fixed 7.2.4
+introduced 3.7, fixed 7.3</pre><p>Files:</p><ul><li><code>drivers/power/supply/lp8788-charger.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/power/supply/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(CHARGER_LP8788|POWER_SUPPLY)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-89468" value=yes> Yes</label><label><input type=radio name="CVE-2026-89468" value=no> No</label><label><input type=radio name="CVE-2026-89468" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2022-48846><legend>43. CVE-2022-48846</legend><p>block: release rq qos structures for queue without disk</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+block: release rq qos structures for queue without disk
+
+blkcg_init_queue() may add rq qos structures to request queue, previously
+blk_cleanup_queue() calls rq_qos_exit() to release them, but commit
+8e141f9eb803 (&quot;block: drain file system I/O on del_gendisk&quot;)
+moves rq_qos_exit() into del_gendisk(), so memory leak is caused
+because queues may not have disk, such as un-present scsi luns, nvme
+admin queue, ...
+
+Fixes the issue by adding rq_qos_exit() to blk_cleanup_queue() back.
+
+BTW, v5.18 won&#x27;t need this patch any more since we move
+blkcg_init_queue()/blkcg_exit_queue() into disk allocation/release
+handler, and patches have been in for-5.18/block.</pre></details><p>Versions:</p><pre>introduced 5.15, fixed 5.15.31
+introduced 5.15, fixed 5.16.17
+introduced 5.15, fixed 5.17</pre><p>Files:</p><ul><li><code>block/blk-core.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/block/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(BLOCK)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2022-48846" value=yes> Yes</label><label><input type=radio name="CVE-2022-48846" value=no> No</label><label><input type=radio name="CVE-2022-48846" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-161653><legend>44. CVE-2026-161653</legend><p>pinctrl: tegra186: Fix register bank for AON drive pin groups</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+pinctrl: tegra186: Fix register bank for AON drive pin groups
+
+The Tegra186 AON pinmux device defines only a single register bank
+(bank 0). However, the AON drive pin groups were configured with
+bank index 1 in DRV_PINGROUP_ENTRY_Y macros. When querying or setting
+pinconf properties for these groups, tegra_pinconf_group_get() or
+tegra_pinconf_group_set() accesses pmx-&gt;regs[bank], causing an
+out-of-bounds array access.
+
+Fix the bank index in the AON drive pingroup definitions from 1 to 0.</pre></details><p>Versions:</p><pre>introduced 6.18, fixed 6.18.69
+introduced 6.18, fixed 7.3.10
+introduced 6.18, fixed 7.4</pre><p>Files:</p><ul><li><code>drivers/pinctrl/tegra/pinctrl-tegra186.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/pinctrl/tegra/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(PINCTRL|PINCTRL_TEGRA186)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-161653" value=yes> Yes</label><label><input type=radio name="CVE-2026-161653" value=no> No</label><label><input type=radio name="CVE-2026-161653" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2021-47356><legend>45. CVE-2021-47356</legend><p>mISDN: fix possible use-after-free in HFC_cleanup()</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+mISDN: fix possible use-after-free in HFC_cleanup()
+
+This module&#x27;s remove path calls del_timer(). However, that function
+does not wait until the timer handler finishes. This means that the
+timer handler may still be running after the driver&#x27;s remove function
+has finished, which would result in a use-after-free.
+
+Fix by calling del_timer_sync(), which makes sure the timer handler
+has finished, and unable to re-schedule itself.</pre></details><p>Versions:</p><pre>introduced 2.6.29, fixed 4.4.276
+introduced 2.6.29, fixed 4.9.276
+introduced 2.6.29, fixed 4.14.240
+introduced 2.6.29, fixed 4.19.198
+introduced 2.6.29, fixed 5.4.133
+introduced 2.6.29, fixed 5.10.51
+introduced 2.6.29, fixed 5.12.18
+introduced 2.6.29, fixed 5.13.3
+introduced 2.6.29, fixed 5.14</pre><p>Files:</p><ul><li><code>drivers/isdn/hardware/mISDN/hfcpci.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/isdn/hardware/mISDN/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>no CONFIG option found; read the Makefile</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2021-47356" value=yes> Yes</label><label><input type=radio name="CVE-2021-47356" value=no> No</label><label><input type=radio name="CVE-2021-47356" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-31708><legend>46. CVE-2026-31708</legend><p>smb: client: fix OOB read in smb2_ioctl_query_info QUERY_INFO path</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+smb: client: fix OOB read in smb2_ioctl_query_info QUERY_INFO path
+
+smb2_ioctl_query_info() has two response-copy branches: PASSTHRU_FSCTL
+and the default QUERY_INFO path.  The QUERY_INFO branch clamps
+qi.input_buffer_length to the server-reported OutputBufferLength and then
+copies qi.input_buffer_length bytes from qi_rsp-&gt;Buffer to userspace, but
+it never verifies that the flexible-array payload actually fits within
+rsp_iov[1].iov_len.
+
+A malicious server can return OutputBufferLength larger than the actual
+QUERY_INFO response, causing copy_to_user() to walk past the response
+buffer and expose adjacent kernel heap to userspace.
+
+Guard the QUERY_INFO copy with a bounds check on the actual Buffer
+payload.  Use struct_size(qi_rsp, Buffer, qi.input_buffer_length)
+rather than an open-coded addition so the guard cannot overflow on
+32-bit builds.</pre></details><p>Versions:</p><pre>introduced 5.1, fixed 5.10.259
+introduced 5.1, fixed 5.15.210
+introduced 5.1, fixed 6.1.175
+introduced 5.1, fixed 6.6.136
+introduced 5.1, fixed 6.12.84
+introduced 5.1, fixed 6.18.25
+introduced 5.1, fixed 7.0.2
+introduced 5.1, fixed 7.1</pre><p>Files:</p><ul><li><code>fs/smb/client/smb2ops.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/fs/smb/client/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(CIFS|SMBFS)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-31708" value=yes> Yes</label><label><input type=radio name="CVE-2026-31708" value=no> No</label><label><input type=radio name="CVE-2026-31708" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-143572><legend>47. CVE-2026-143572</legend><p>KVM: PPC: Book3S HV: Ensure that calls to idr_alloc are synchronized</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+KVM: PPC: Book3S HV: Ensure that calls to idr_alloc are synchronized
+
+Calls to idr_alloc() in __prealloc_nested() are not currently synchronized.
+According to the documentation [1], the caller should provide their own
+locking to prevent concurrent modifications to the idr to prevent bugs.
+
+__prealloc_nested() calls idr_alloc() with GFP_KERNEL which can
+sleep and mmu_lock is a spinlock. So idr_alloc() cannot be moved under
+mmu_lock. In such cases the idr Documentation says:
+    If you need to take a lock while allocating a new ID from the IDR,
+    you may need to pass a restrictive set of GFP flags, which can lead
+    to the IDR being unable to allocate memory.  To work around this,
+    you can call idr_preload() before taking the lock, and then
+    idr_preload_end() after the allocation.
+
+Hence preload the idr memory with idr_preload() before taking mmu_lock,
+which allows us to use idr_alloc(..., GFP_NOWAIT) under the spinlock.
+
+This also allows to kill __prealloc_nested() and __add_nested(), as they
+are not needed anymore with idr_preload().
+
+[1]: lib/idr.c</pre></details><p>Versions:</p><pre>introduced 5.19, fixed 6.1.194
+introduced 5.19, fixed 6.6.164
+introduced 5.19, fixed 6.12.121
+introduced 5.19, fixed 6.18.67
+introduced 5.19, fixed 7.3.8
+introduced 5.19, fixed 7.4</pre><p>Files:</p><ul><li><code>arch/powerpc/kvm/book3s_hv_nested.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/arch/powerpc/kvm/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>no CONFIG option found; read the Makefile</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-143572" value=yes> Yes</label><label><input type=radio name="CVE-2026-143572" value=no> No</label><label><input type=radio name="CVE-2026-143572" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-143696><legend>48. CVE-2026-143696</legend><p>bpf: Refuse metadata maps of signed programs that can be mapped writable</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+bpf: Refuse metadata maps of signed programs that can be mapped writable
+
+The signature of a program covers the value of its metadata maps. It
+holds because they are frozen and exclusive. The freeze is not final for
+an array that user space was allowed to map for writing, which is why
+bpf_map_mmap() refuses that for read-only maps. A loader writes to its
+map, so it&#x27;s not one of those.
+
+Refuse a map that has BPF_F_MMAPABLE without BPF_F_RDONLY_PROG. Light
+skeletons do not set it.</pre></details><p>Versions:</p><pre>introduced 7.3, fixed 7.3.8
+introduced 7.3, fixed 7.4</pre><p>Files:</p><ul><li><code>Documentation/bpf/signing.rst</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/Documentation/bpf/Makefile?h=v7.3.6">Makefile</a>)</li><li><code>kernel/bpf/verifier.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/kernel/bpf/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(BPF|BPF_SYSCALL)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-143696" value=yes> Yes</label><label><input type=radio name="CVE-2026-143696" value=no> No</label><label><input type=radio name="CVE-2026-143696" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-72197><legend>49. CVE-2026-72197</legend><p>fs/ntfs3: bound DeleteIndexEntryAllocation memmove length</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+fs/ntfs3: bound DeleteIndexEntryAllocation memmove length
+
+In do_action()&#x27;s DeleteIndexEntryAllocation case, e-&gt;size comes
+from an on-disk INDEX_BUFFER entry.  When e-&gt;size makes
+e + e-&gt;size point past hdr + hdr-&gt;used,
+PtrOffset(e1, Add2Ptr(hdr, used)) returns a negative ptrdiff_t
+that is silently cast to a quasi-infinite size_t when passed
+to memmove().  The memmove then walks past the destination
+buffer.
+
+The sibling DeleteIndexEntryRoot case at fslog.c:3540-3543
+already carries the corresponding guard:
+
+	if (PtrOffset(e1, Add2Ptr(hdr, used)) &lt; esize ||
+	    Add2Ptr(e, esize) &gt; Add2Ptr(lrh, rec_len) ||
+	    used + esize &gt; le32_to_cpu(hdr-&gt;total)) {
+		goto dirty_vol;
+	}
+
+Apply the same shape to the allocation-path case.  Also reject
+esize == 0: memmove(e, e, ...) is a no-op and leaves
+hdr-&gt;used unchanged, hiding a malformed entry from the
+existing check_index_header() walk.
+
+Reproduced under UML+KASAN on mainline 8d90b09e6741 by
+mounting a crafted NTFS image: the unguarded memmove takes a
+length of 0xffffffffffffff00 and the kernel oopses in
+memmove+0x81/0x1a0 on the do_action+0x36a2 frame.
+
+[almaz.alexandrovich@paragon-software.com: clang-formatted the changes]</pre></details><p>Versions:</p><pre>introduced 5.15, fixed 5.15.212
+introduced 5.15, fixed 6.1.178
+introduced 5.15, fixed 6.6.145
+introduced 5.15, fixed 6.12.97
+introduced 5.15, fixed 6.18.40
+introduced 5.15, fixed 7.1.5
+introduced 5.15, fixed 7.2</pre><p>Files:</p><ul><li><code>fs/ntfs3/fslog.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/fs/ntfs3/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(NTFS3_FS)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-72197" value=yes> Yes</label><label><input type=radio name="CVE-2026-72197" value=no> No</label><label><input type=radio name="CVE-2026-72197" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-146064><legend>50. CVE-2026-146064</legend><p>lib/buildid: Limit the number of ELF notes per parse</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+lib/buildid: Limit the number of ELF notes per parse
+
+parse_build_id() causes a hard lockup if an ELF file&#x27;s PT_NOTE segments
+are full of empty notes.
+
+The note loop can walk all of p_filesz if those pages are in the page
+cache, and bpf_get_stackid() on a BPF_F_STACK_BUILD_ID map can run it
+in NMI context or with IRQs off. A note with zero n_namesz and n_descsz
+advances the loop by just sizeof(Elf32_Nhdr), and all MAX_PHDR_CNT
+program headers can be PT_NOTE and cover the same range of the file:
+
+    U32_MAX / sizeof(Elf32_Nhdr) = U32_MAX / 12 ~ 358M notes per segment
+    MAX_PHDR_CNT * 358M          = 256 * 358M   ~  92G notes per parse
+
+The fix used here is to cap the number of notes walked per parse, as
+MAX_PHDR_CNT does for program headers.</pre></details><p>Versions:</p><pre>introduced 6.12, fixed 6.12.122
+introduced 6.12, fixed 6.18.68
+introduced 6.12, fixed 7.3.9
+introduced 6.12, fixed 7.4</pre><p>Files:</p><ul><li><code>lib/buildid.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/lib/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>no CONFIG option found; read the Makefile</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-146064" value=yes> Yes</label><label><input type=radio name="CVE-2026-146064" value=no> No</label><label><input type=radio name="CVE-2026-146064" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-89852><legend>51. CVE-2026-89852</legend><p>scsi: qla2xxx: Zero mailbox struct in qla2x00_get_firmware_state()</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+scsi: qla2xxx: Zero mailbox struct in qla2x00_get_firmware_state()
+
+The mbx_cmd_t is allocated on the stack but left uninitialized.
+qla2x00_mailbox_command() has several early-return paths (PCI permanent
+failure, device failed, EEH busy, ISP abort pending, mailbox access
+timeout, purge mbox) that return without writing the input mailbox
+registers back into mcp-&gt;mb[]. qla2x00_get_firmware_state() then
+unconditionally copies mcp-&gt;mb[1..6] (and mb[12]) into the caller&#x27;s
+states[] array regardless of the return value.
+
+On such a failure the copied values are uninitialized kernel stack
+memory, which is then exposed to userspace via the fw_state and
+mpi_fw_state sysfs handlers. Zero the mailbox struct so a failed query
+yields deterministic zeroed state instead of leaking stack contents.</pre></details><p>Versions:</p><pre>introduced 2.6.26, fixed 5.10.270
+introduced 2.6.26, fixed 5.15.221
+introduced 2.6.26, fixed 6.1.188
+introduced 2.6.26, fixed 6.6.157
+introduced 2.6.26, fixed 6.12.110
+introduced 2.6.26, fixed 6.18.51
+introduced 2.6.26, fixed 7.2.5
+introduced 2.6.26, fixed 7.3</pre><p>Files:</p><ul><li><code>drivers/scsi/qla2xxx/qla_mbx.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/scsi/qla2xxx/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(SCSI_QLA_FC)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-89852" value=yes> Yes</label><label><input type=radio name="CVE-2026-89852" value=no> No</label><label><input type=radio name="CVE-2026-89852" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-161604><legend>52. CVE-2026-161604</legend><p>writeback: pin bdi in inode_switch_wbs_work_fn() for root wb</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+writeback: pin bdi in inode_switch_wbs_work_fn() for root wb
+
+Commit 31c1d19ead2c (&quot;writeback: use a per-sb counter to drain inode wb
+switches at umount&quot;) replaced flush_workqueue(isw_wq) in
+cgroup_writeback_umount() with a per-sb counter drained via
+cgroup_writeback_unpin(sb).  However, process_inode_switch_wbs() calls
+cgroup_writeback_unpin(sb) before calling wb_put(new_wb), and
+inode_switch_wbs_work_fn() subsequently calls wb_put(new_wb).
+
+For non-root cgwbs, inode_switch_wbs_work_fn() grabs a percpu_ref on
+new_wb via wb_get(new_wb), which pins new_wb-&gt;bdi until
+cgwb_release_workfn() drops it.  For the root writeback (&amp;bdi-&gt;wb),
+wb-&gt;refcnt is unused, so wb_get() and wb_put() do not keep bdi alive
+(while wb_put() still dereferences wb-&gt;bdi).  Once
+cgroup_writeback_unpin(sb) wakes umount, generic_shutdown_super() can
+unregister and free bdi via bdi_put(sb-&gt;s_bdi) -&gt; release_bdi() -&gt;
+kfree(bdi) before process_inode_switch_wbs() and
+inode_switch_wbs_work_fn() finish accessing &amp;bdi-&gt;wb:
+
+  BUG: KASAN: slab-use-after-free in inode_switch_wbs_work_fn+0xf9c/0x1330
+  Read of size 8 at addr ffff00000c632068 by task kworker/0:2/67
+  Workqueue: inode_switch_wbs inode_switch_wbs_work_fn
+  Call trace:
+   __asan_load8
+   inode_switch_wbs_work_fn
+   process_one_work
+  Freed by task 93:
+   kfree
+   release_bdi
+   bdi_put
+   generic_shutdown_super
+   kill_anon_super
+   btrfs_kill_super
+
+In inode_switch_wbs_work_fn(), while list is non-empty every queued
+isw still holds cgroup_writeback_pin(sb) and pinned inodes referencing
+a non-root old_wb, keeping bdi alive. So pin bdi with bdi_get() next to
+wb_get() there and drop it with bdi_put() after wb_put() once all items
+are processed. That keeps the root wb alive as well.
+
+[brauner: pin the bdi unconditionally as Jan suggested]</pre></details><p>Versions:</p><pre>introduced 6.18, fixed 6.18.71
+introduced 6.18, fixed 7.3.11
+introduced 6.18, fixed 7.4
+introduced 6.1.178, fixed never
+introduced 6.6.145, fixed never
+introduced 6.12.94, fixed never</pre><p>Files:</p><ul><li><code>fs/fs-writeback.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/fs/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>no CONFIG option found; read the Makefile</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-161604" value=yes> Yes</label><label><input type=radio name="CVE-2026-161604" value=no> No</label><label><input type=radio name="CVE-2026-161604" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-146358><legend>53. CVE-2026-146358</legend><p>i2c: riic: Wait for bus free after bus recovery</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+i2c: riic: Wait for bus free after bus recovery
+
+riic_bus_barrier() returns as soon as i2c_recover_bus() succeeds, and
+riic_xfer() then sets ICCR2.ST right away. The recovery ends with a
+STOP condition, but the controller clears ICCR2.BBSY only after the bus
+free time has passed since that STOP. The hardware manual says ST must
+be set only when BBSY is 0, otherwise arbitration may be lost.
+
+This is what happens after a recovery from a slave holding SDA low. ST
+is set while BBSY is still 1, the controller loses arbitration
+(ICSR2.AL set), drops the start request and BBSY stays set even though
+the bus is idle. As the arbitration lost interrupt is not enabled, the
+transfer just times out with -ETIMEDOUT. Every following transfer sees
+BBSY set, runs the recovery again and hits the same problem, so the bus
+stays unusable until the controller is reset.
+
+Move the BBSY poll into a helper, riic_wait_bus_free(), and use it both
+before the transfer and after a successful recovery. Return -EBUSY if
+the bus does not become free, as described in
+Documentation/i2c/fault-codes.rst.
+
+[wsa: dropped a comment, used ternary operator]</pre></details><p>Versions:</p><pre>introduced 6.16, fixed 6.18.69
+introduced 6.16, fixed 7.3.10
+introduced 6.16, fixed 7.4</pre><p>Files:</p><ul><li><code>drivers/i2c/busses/i2c-riic.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/i2c/busses/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(I2C_RIIC)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-146358" value=yes> Yes</label><label><input type=radio name="CVE-2026-146358" value=no> No</label><label><input type=radio name="CVE-2026-146358" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-143561><legend>54. CVE-2026-143561</legend><p>mm/userfaultfd: fix PTE table overruns in UFFDIO_MOVE</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+mm/userfaultfd: fix PTE table overruns in UFFDIO_MOVE
+
+With a folded PMD, pmd_addr_end() simply returns the supplied end.
+move_present_ptes() can therefore walk past the source or destination
+PTE table during UFFDIO_MOVE.
+
+pmd_addr_end() is only intended for page table traversal, in patterns
+like &quot;next = pmd_addr_end(addr, end);&quot;. With folded PMDs, a higher level
+has already clamped the range to the PTE table.
+
+Folded PMDs are uncommon, but can occur even on arm64, for example
+with 64K pages and a 42-bit virtual address space.
+
+Extract the calculation from folio_pte_range() into
+pte_table_clamped_end() and use it to clamp both ranges. This preserves
+the wraparound handling from commit f681d4580d5c (&quot;mm: fix address
+wraparound when scanning large folio PTEs&quot;).</pre></details><p>Versions:</p><pre>introduced 6.18, fixed 6.18.67
+introduced 6.18, fixed 7.3.8
+introduced 6.18, fixed 7.4</pre><p>Files:</p><ul><li><code>include/linux/pgtable.h</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/include/linux/Makefile?h=v7.3.6">Makefile</a>)</li><li><code>mm/memory.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/mm/Makefile?h=v7.3.6">Makefile</a>)</li><li><code>mm/userfaultfd.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/mm/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(MMU|USERFAULTFD)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-143561" value=yes> Yes</label><label><input type=radio name="CVE-2026-143561" value=no> No</label><label><input type=radio name="CVE-2026-143561" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-146235><legend>55. CVE-2026-146235</legend><p>RISC-V: KVM: Flush TLBs *before* dropping mmu_lock, e.g. when yielding</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+RISC-V: KVM: Flush TLBs *before* dropping mmu_lock, e.g. when yielding
+
+When unmapping a GPA range, flush TLBs for the processed GPA range *before*
+dropping mmu_lock.  The ENTIRE point of holding mmu_lock is to ensure other
+MMU operations will either see the present stage-2 PTEs, or can rely on any
+references to the old PTEs being fully zapped.
+
+E.g. if a MMU notifier invalidation event runs while the zapping task has
+dropped mmu_lock and yielded, then the MMU notifier task observe the
+missing PTE and return without issuing its own TLB flush, resulting in a
+use-after-free (if the to-be-invalidated page was freed or moved).
+
+[sean: rewrite changelog and drop the comment]</pre></details><p>Versions:</p><pre>introduced 7.2, fixed 7.3.9
+introduced 7.2, fixed 7.4</pre><p>Files:</p><ul><li><code>arch/riscv/kvm/gstage.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/arch/riscv/kvm/Makefile?h=v7.3.6">Makefile</a>)</li><li><code>arch/riscv/kvm/mmu.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/arch/riscv/kvm/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>no CONFIG option found; read the Makefile</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-146235" value=yes> Yes</label><label><input type=radio name="CVE-2026-146235" value=no> No</label><label><input type=radio name="CVE-2026-146235" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-157401><legend>56. CVE-2026-157401</legend><p>gpio: mpsse: return -ENODEV when the USB interface is gone</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+gpio: mpsse: return -ENODEV when the USB interface is gone
+
+gpio_mpsse_disconnect() clears priv-&gt;intf and the interface drvdata,
+but the GPIO callbacks keep dereferencing priv-&gt;intf.  A line request
+issued while the device is being unplugged reaches
+gpio_mpsse_set_bank() after priv-&gt;intf has been cleared, and
+mpsse_bulk_xfer() calls usb_get_intfdata(NULL), which faults on
+&amp;intf-&gt;dev.driver_data.
+
+Return -ENODEV when the interface or its drvdata is gone, and check
+the same before mpsse_read() dereferences the private data.  This
+covers both the direction input and direction output paths.
+
+The checks on their own are not enough: a callback that has just read
+a non-NULL priv-&gt;intf can still submit a transfer after disconnect()
+returns.  Take io_mutex, which the callbacks already hold around all
+bulk I/O, while clearing priv-&gt;intf and the interface drvdata, so an
+in-flight transfer completes first and later callbacks observe the
+cleared state.</pre></details><p>Versions:</p><pre>introduced 6.13, fixed 6.18.69
+introduced 6.13, fixed 7.3.10
+introduced 6.13, fixed 7.4</pre><p>Files:</p><ul><li><code>drivers/gpio/gpio-mpsse.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/gpio/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(GPIOLIB|GPIO_MPSSE)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-157401" value=yes> Yes</label><label><input type=radio name="CVE-2026-157401" value=no> No</label><label><input type=radio name="CVE-2026-157401" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-161605><legend>57. CVE-2026-161605</legend><p>platform/loongarch: laptop: Fix backlight device lifetime on unload</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+platform/loongarch: laptop: Fix backlight device lifetime on unload
+
+The driver registers a platform backlight device during module init but
+discards the returned pointer. Consequently, the backlight device is
+never unregistered when the module is removed, leaving its ops callbacks
+pointing into the freed module text. After module removal, reading the
+backlight&#x27;s actual_brightness attribute can call the stale callback and
+crash the kernel. Registration failures are also silently ignored.
+
+So store the returned pointer, use it for resume, and unregister it on
+module exit. Check and report backlight registration failures.</pre></details><p>Versions:</p><pre>introduced 6.1, fixed 6.18.71
+introduced 6.1, fixed 7.3.11
+introduced 6.1, fixed 7.4</pre><p>Files:</p><ul><li><code>drivers/platform/loongarch/loongson-laptop.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/platform/loongarch/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(LOONGARCH)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-161605" value=yes> Yes</label><label><input type=radio name="CVE-2026-161605" value=no> No</label><label><input type=radio name="CVE-2026-161605" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-157657><legend>58. CVE-2026-157657</legend><p>soc/tegra: pmc: Fix NULL pointer dereference in powergate debugfs file</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+soc/tegra: pmc: Fix NULL pointer dereference in powergate debugfs file
+
+Commit b2a3e8200056 (&quot;soc/tegra: pmc: Pass PMC context as debugfs data&quot;)
+passes the PMC context as the debugfs file data, but powergate_show()
+takes it from its second argument rather than from s-&gt;private.
+Reading /sys/kernel/debug/powergate therefore crashes:
+
+  Unable to handle kernel NULL pointer dereference at virtual address
+  00000019 when read
+  ...
+  PC is at powergate_show+0x38/0xd4
+
+Take the PMC context from s-&gt;private.</pre></details><p>Versions:</p><pre>introduced 7.0, fixed 7.3.10
+introduced 7.0, fixed 7.4</pre><p>Files:</p><ul><li><code>drivers/soc/tegra/pmc.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/soc/tegra/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(ARCH_TEGRA)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-157657" value=yes> Yes</label><label><input type=radio name="CVE-2026-157657" value=no> No</label><label><input type=radio name="CVE-2026-157657" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2026-143587><legend>59. CVE-2026-143587</legend><p>hwmon: (w83792d) Fix incorrect struct cast in show_temp1() and store_temp1()</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+hwmon: (w83792d) Fix incorrect struct cast in show_temp1() and store_temp1()
+
+On big-endian architectures, accessing the temp1_max and temp1_max_hyst
+sysfs attributes in the w83792d hardware monitoring driver uses a huge
+out-of-bounds index, because show_temp1() and store_temp1() downcast the
+attribute to the wrong struct.
+
+The driver defines the temp1_* attributes with SENSOR_DEVICE_ATTR_2(),
+which initializes them as struct sensor_device_attribute_2 (where the
+index is an 8-bit u8). The temp1_input attribute has index 0, temp1_max
+has index 1 and temp1_max_hyst has index 2. However, show_temp1() and
+store_temp1() downcast the attribute to struct sensor_device_attribute
+(where the index is a 32-bit int) and use it to index data-&gt;temp1[].
+
+Because both structs start with struct device_attribute, container_of()
+resolves to the same base address, but the field widths differ. On
+big-endian architectures, reading the 32-bit int from the memory layout
+of the two u8 fields yields index &lt;&lt; 24: 0x01000000 for temp1_max and
+0x02000000 for temp1_max_hyst, instead of 1 and 2. data-&gt;temp1[] has
+only 3 elements, so the access runs off the end of the array by up to
+32 MiB.
+
+Fix the type casts in show_temp1() and store_temp1().
+
+Confirmed on a big-endian s390x QEMU guest with the driver bound to an
+emulated chip: temp1_max and temp1_max_hyst read 0 instead of the
+register values. Not tested on real hardware.</pre></details><p>Versions:</p><pre>introduced 2.6.17, fixed 6.1.194
+introduced 2.6.17, fixed 6.6.164
+introduced 2.6.17, fixed 6.12.121
+introduced 2.6.17, fixed 6.18.67
+introduced 2.6.17, fixed 7.3.8
+introduced 2.6.17, fixed 7.4</pre><p>Files:</p><ul><li><code>drivers/hwmon/w83792d.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/hwmon/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(HWMON|SENSORS_W83792D)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2026-143587" value=yes> Yes</label><label><input type=radio name="CVE-2026-143587" value=no> No</label><label><input type=radio name="CVE-2026-143587" value=unsure> Unsure</label></fieldset><fieldset data-id=CVE-2024-50273><legend>60. CVE-2024-50273</legend><p>btrfs: reinitialize delayed ref list after deleting it from the list</p><details><summary>Description</summary><pre>In the Linux kernel, the following vulnerability has been resolved:
+
+btrfs: reinitialize delayed ref list after deleting it from the list
+
+At insert_delayed_ref() if we need to update the action of an existing
+ref to BTRFS_DROP_DELAYED_REF, we delete the ref from its ref head&#x27;s
+ref_add_list using list_del(), which leaves the ref&#x27;s add_list member
+not reinitialized, as list_del() sets the next and prev members of the
+list to LIST_POISON1 and LIST_POISON2, respectively.
+
+If later we end up calling drop_delayed_ref() against the ref, which can
+happen during merging or when destroying delayed refs due to a transaction
+abort, we can trigger a crash since at drop_delayed_ref() we call
+list_empty() against the ref&#x27;s add_list, which returns false since
+the list was not reinitialized after the list_del() and as a consequence
+we call list_del() again at drop_delayed_ref(). This results in an
+invalid list access since the next and prev members are set to poison
+pointers, resulting in a splat if CONFIG_LIST_HARDENED and
+CONFIG_DEBUG_LIST are set or invalid poison pointer dereferences
+otherwise.
+
+So fix this by deleting from the list with list_del_init() instead.</pre></details><p>Versions:</p><pre>introduced 4.10, fixed 4.19.324
+introduced 4.10, fixed 5.4.286
+introduced 4.10, fixed 5.10.230
+introduced 4.10, fixed 5.15.172
+introduced 4.10, fixed 6.1.117
+introduced 4.10, fixed 6.6.61
+introduced 4.10, fixed 6.11.8
+introduced 4.10, fixed 6.12</pre><p>Files:</p><ul><li><code>fs/btrfs/delayed-ref.c</code> (<a href="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/fs/btrfs/Makefile?h=v7.3.6">Makefile</a>)</li></ul><p>Config check:</p><pre>zgrep -E &#x27;^CONFIG_(BTRFS_FS)=&#x27; /proc/config.gz</pre><p><b>Is the vulnerable code in kernel 7.3.6-11-omarchy?</b></p><label><input type=radio name="CVE-2024-50273" value=yes> Yes</label><label><input type=radio name="CVE-2024-50273" value=no> No</label><label><input type=radio name="CVE-2024-50273" value=unsure> Unsure</label></fieldset>
+<footer><button id=save>Download labels.json</button> <span id=count role=status></span></footer>
+<script>
+const key='kernwitness-labels', saved=JSON.parse(localStorage.getItem(key)||'{}');
+const show=()=>count.textContent=Object.keys(saved).length+' of 60 done';
+for(const [id,v] of Object.entries(saved)) document.querySelector(`input[name="${id}"][value="${v.present}"]`)?.click();
+document.addEventListener('change',e=>{saved[e.target.name]={present:e.target.value};localStorage.setItem(key,JSON.stringify(saved));show()});
+save.onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(saved,null,1)]));a.download='labels.json';a.click()};
+show();
+</script></html>
