@@ -1,4 +1,7 @@
 import io
+import json
+import tarfile
+import zlib
 
 import pytest
 
@@ -36,3 +39,30 @@ def test_bot_check_page_already_in_the_cache_is_replaced(serve):
     serve(PATCH)
     assert data.patch(DYADS) == PATCH
     assert data.patch(DYADS) == PATCH
+
+
+def cve_archive(count):
+    """A gzipped tar of CVE records, and the same archive cut off between two files."""
+    raw = io.BytesIO()
+    record = json.dumps({"containers": {"cna": {"affected": [{"programFiles": ["fs/x.c"]}]}}}).encode()
+    with tarfile.open(fileobj=raw, mode="w") as tar:
+        for number in range(count):
+            for kind, body in (("json", record), ("dyad", b"5.10:aaa:6.1:bbb\n")):
+                member = tarfile.TarInfo(f"vulns-x/cve/published/2026/CVE-2026-{number:05}.{kind}")
+                member.size = len(body)
+                tar.addfile(member, io.BytesIO(body))
+    packer = zlib.compressobj(1, wbits=31)
+    cut = (count - 500) * 2048  # each CVE takes 2 headers and 2 bodies of 512 bytes
+    first = packer.compress(raw.getvalue()[:cut]) + packer.flush(zlib.Z_SYNC_FLUSH)
+    return first + packer.compress(raw.getvalue()[cut:]) + packer.flush(), first
+
+
+def test_cve_list_is_downloaded_by_commit(monkeypatch):
+    # on 2 January 2027 vulns-master.tar.gz was an empty file, while the archive named by commit was fine
+    whole, _ = cve_archive(10_000)
+    pages = {
+        f"{data.VULNS_URL}/info/refs": f"{'a' * 40}\trefs/heads/other\n{COMMIT}\trefs/heads/master\n".encode(),
+        f"{data.VULNS_URL}/snapshot/vulns-{COMMIT}.tar.gz": whole,
+    }
+    monkeypatch.setattr(data, "_open", lambda url: io.BytesIO(pages.get(url, b"")))
+    assert len(data._build_cves()) == 10_000

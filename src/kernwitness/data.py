@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "kernwitness"
-VULNS_URL = "https://git.kernel.org/pub/scm/linux/security/vulns.git/snapshot/vulns-master.tar.gz"
+VULNS_URL = "https://git.kernel.org/pub/scm/linux/security/vulns.git"
 KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
 EPSS_URL = "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"
 PATCH_URL = "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/patch/?id="
@@ -62,9 +62,18 @@ def parse_record(record):
     }
 
 
+def _vulns_snapshot():
+    """Address of the newest CVE archive. Named by commit, because the server can keep a broken copy under "master"."""
+    refs = _open(f"{VULNS_URL}/info/refs").read().decode(errors="replace")
+    match = re.search(r"^([0-9a-f]{40})\trefs/heads/master$", refs, re.M)
+    if match is None:
+        raise RuntimeError("git.kernel.org did not say which CVE list is the newest")
+    return f"{VULNS_URL}/snapshot/vulns-{match[1]}.tar.gz"
+
+
 def _build_cves():
     cves = {}
-    with tarfile.open(fileobj=_open(VULNS_URL), mode="r|gz") as tar:
+    with tarfile.open(fileobj=_open(_vulns_snapshot()), mode="r|gz") as tar:
         for member in tar:
             match = CVE_FILE.search(member.name)
             if not match:
