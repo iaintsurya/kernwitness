@@ -153,4 +153,16 @@ def patch(dyads):
         return ""
     if not re.fullmatch(r"[0-9a-f]{12,40}", commit):
         raise ValueError(f"bad commit id {commit!r}")
-    return _cached(f"patch-{commit}", lambda: _open(PATCH_URL + commit).read(400_000).decode(errors="replace"))
+    name, start = f"patch-{commit}", f"From {commit}"
+
+    def download():
+        text = _open(PATCH_URL + commit).read(400_000).decode(errors="replace")
+        if not text.startswith(start):
+            raise ValueError("git.kernel.org sent something that is not this patch, perhaps a bot check")
+        return text
+
+    text = _cached(name, download)
+    if not text.startswith(start):  # saved before downloads were checked
+        (CACHE / f"{name}.json.gz").unlink()
+        text = _cached(name, download)
+    return text
