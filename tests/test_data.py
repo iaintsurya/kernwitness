@@ -76,3 +76,13 @@ def test_cut_off_cve_list_is_refused(monkeypatch):
     monkeypatch.setattr(data, "_open", lambda url: io.BytesIO(cut_off))
     with pytest.raises(EOFError):
         data._build_cves()
+
+
+def test_failed_download_is_one_clear_line(serve, monkeypatch):
+    from kernwitness import cli, filters
+
+    monkeypatch.setattr(filters, "read_host", lambda: filters.Host("7.3.6", (7, 3, 6), "x86_64", {}, set()))
+    monkeypatch.setattr("sys.argv", ["kernwitness", "scan", "--no-ai"])
+    serve(*[BOT_CHECK] * 4)
+    with pytest.raises(SystemExit, match="Could not load the public CVE data"):
+        cli.main()

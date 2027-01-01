@@ -12,6 +12,7 @@ import tarfile
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPException
 from pathlib import Path
 
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "kernwitness"
@@ -20,6 +21,11 @@ KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulner
 EPSS_URL = "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"
 PATCH_URL = "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/patch/?id="
 MAX_AGE = 24 * 3600
+
+
+class DownloadError(Exception):
+    pass
+
 
 CVE_FILE = re.compile(r"cve/published/\d+/(CVE-\d+-\d+)\.(dyad|json)$")
 DOC_DIRS = ("Documentation/admin-guide/", "Documentation/userspace-api/", "Documentation/networking/ip-sysctl.rst")
@@ -153,7 +159,10 @@ def load(version):
             pool.submit(_cached, "kev", _build_kev, MAX_AGE),
             pool.submit(_cached, "epss", _build_epss, MAX_AGE),
         ]
-        cves, source, kev, epss = [job.result() for job in jobs]
+        try:
+            cves, source, kev, epss = [job.result() for job in jobs]
+        except (OSError, EOFError, ValueError, RuntimeError, HTTPException, tarfile.TarError, lzma.LZMAError) as error:
+            raise DownloadError(f"{type(error).__name__}: {error}") from error
     return cves, source, set(kev), epss
 
 

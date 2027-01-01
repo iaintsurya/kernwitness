@@ -214,7 +214,10 @@ def read_host():
     if config_gz.exists():
         config = gzip.decompress(config_gz.read_bytes()).decode()
     else:
-        config = Path(f"/boot/config-{release}").read_text()
+        boot_config = Path(f"/boot/config-{release}")
+        if not boot_config.exists():
+            raise UnsupportedDistro(f"no build settings for this kernel in {config_gz} or {boot_config}")
+        config = boot_config.read_text()
     version = parse_version(release)
     if version is None:
         raise ValueError(f"cannot read a kernel version from {release!r}")
