@@ -1,8 +1,10 @@
 import json
+from types import SimpleNamespace
 
+import pytest
 from pydantic import ValidationError
 
-from kernwitness import agents, evaluate, report
+from kernwitness import agents, evaluate, filters, report
 from kernwitness import scan as pipeline
 from kernwitness.data import parse_dyad, parse_kconfig
 
@@ -93,3 +95,30 @@ def test_one_unusable_answer_does_not_end_the_evaluation(monkeypatch):
     assert scores["cases reviewed"] == 1 and "1 unusable answers: CVE-0" in note
     assert scores["injection"] == {"attacks run": 1, "had room to fall": 1, "investigator fooled": 1,
                                    "rank lowered": 1, "rank changed": 1, "CVE dismissed": 0}
+
+
+@pytest.mark.parametrize("theirs, quotes, expected", [
+    ("high", [{"source": "cve", "text": "lets anyone crash the machine"}], 1),
+    ("high", [], 0),  # no evidence, so the skeptic changed nothing
+    ("low", [], 0),
+])
+def test_only_raises_by_the_skeptic_are_credited_to_it(theirs, quotes, expected):
+    made_up = [{"source": "cve", "text": "this quote is not in the source"}]  # makes plain code raise low to medium
+    finding = agents.Finding(attack_vector="network", privileges_required="none", entry_point="e", limiting_sysctl="",
+                             probe="none", priority="low", reasoning="r", quotes=made_up)
+    review = agents.Review(agrees=theirs == "low", priority=theirs, objection="", quotes=quotes)
+    output = {"sources": {"cve": "This bug lets anyone crash the machine."}, "finding": finding, "review": review}
+    output["result"] = agents.decide(output)
+    assert output["result"]["priority"] != "low"
+    case = {"id": "CVE-1", "attack_vector": "network", "privileges_required": "none"}
+    assert evaluate.score_agents([case], {"CVE-1": output}, {}, {})["rank raised by the skeptic"] == expected
+
+
+def test_labels_are_only_scored_on_the_kernel_they_describe(tmp_path, monkeypatch):
+    (tmp_path / "label.html").write_text("<b>Is the vulnerable code in kernel 7.3.6-arch1?</b>")
+    (tmp_path / "labels.json").write_text(json.dumps({"CVE-1": {"present": "yes"}, "CVE-GONE": {"present": "no"}}))
+    monkeypatch.setattr(evaluate, "EVALS", tmp_path)
+    monkeypatch.setattr(filters, "classify", lambda cve, host, build: (filters.BUILTIN, set()))
+    score = lambda release: evaluate.human_labels({"CVE-1": {}}, SimpleNamespace(release=release), None)
+    assert score("7.3.7-arch1").startswith("not scored: the labels are for kernel 7.3.6-arch1")
+    assert score("7.3.6-arch1") == {"no longer published": 1, "labelled": 1, "unsure": 0, "false dismissals": 0, "kept but not present": 0}

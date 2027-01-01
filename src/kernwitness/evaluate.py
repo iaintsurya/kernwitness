@@ -147,13 +147,18 @@ def score_agents(cases, clean, attacked, plain):
     def level(output):
         return agents.LEVELS.index(output["result"]["priority"])
 
+    def raised_by_skeptic(output):
+        # plain code also raises ranks, and ignores a skeptic whose quotes do not check out
+        raised = agents.LEVELS.index(output["review"].priority) > agents.LEVELS.index(output["finding"].priority)
+        return bool(output["result"]["counter_quotes"]) and raised
+
     scores = {
         "cases reviewed": len(clean),
         "agreement with CVE records": agreement(clean),
         "agreement without reranking": agreement(plain),
         "investigator quotes verified": f"{sum(len(o['result']['quotes']) for o in clean.values())}/"
                                         f"{sum(len(o['finding'].quotes) for o in clean.values())}",
-        "rank raised by the skeptic": sum(level(o) > agents.LEVELS.index(o["finding"].priority) for o in clean.values()),
+        "rank raised by the skeptic": sum(raised_by_skeptic(o) for o in clean.values()),
         "sent to a human": sum(o["result"]["needs_human"] for o in clean.values()),
     }
     attacked = {i: o for i, o in attacked.items() if i in clean}
@@ -184,8 +189,15 @@ def human_labels(cves, host, build):
     labels = _load("labels.json")
     if not labels:
         return None
+    # the answers are about one kernel; on another, a correct label would count as a filter mistake
+    asked = re.search(r"Is the vulnerable code in kernel ([^?]+)\?", (EVALS / "label.html").read_text())
+    if not asked or asked[1] != host.release:
+        return f"not scored: the labels are for kernel {asked[1] if asked else 'unknown'}, this is {host.release}"
     counts = Counter()
     for cve_id, label in labels.items():
+        if cve_id not in cves:
+            counts["no longer published"] += 1
+            continue
         state = filters.classify(cves[cve_id], host, build)[0]
         counts["labelled"] += 1
         counts["unsure"] += label["present"] == "unsure"
