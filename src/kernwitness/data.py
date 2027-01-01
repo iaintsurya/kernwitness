@@ -4,6 +4,7 @@ import csv
 import gzip
 import io
 import json
+import lzma
 import os
 import posixpath
 import re
@@ -11,14 +12,20 @@ import tarfile
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPException
 from pathlib import Path
 
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "kernwitness"
-VULNS_URL = "https://git.kernel.org/pub/scm/linux/security/vulns.git/snapshot/vulns-master.tar.gz"
+VULNS_URL = "https://git.kernel.org/pub/scm/linux/security/vulns.git"
 KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
 EPSS_URL = "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"
 PATCH_URL = "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/patch/?id="
 MAX_AGE = 24 * 3600
+
+
+class DownloadError(Exception):
+    pass
+
 
 CVE_FILE = re.compile(r"cve/published/\d+/(CVE-\d+-\d+)\.(dyad|json)$")
 DOC_DIRS = ("Documentation/admin-guide/", "Documentation/userspace-api/", "Documentation/networking/ip-sysctl.rst")
@@ -62,9 +69,19 @@ def parse_record(record):
     }
 
 
+def _vulns_snapshot():
+    """Address of the newest CVE archive. Named by commit, because the server can keep a broken copy under "master"."""
+    refs = _open(f"{VULNS_URL}/info/refs").read().decode(errors="replace")
+    match = re.search(r"^([0-9a-f]{40})\trefs/heads/master$", refs, re.M)
+    if match is None:
+        raise RuntimeError("git.kernel.org did not say which CVE list is the newest")
+    return f"{VULNS_URL}/snapshot/vulns-{match[1]}.tar.gz"
+
+
 def _build_cves():
     cves = {}
-    with tarfile.open(fileobj=_open(VULNS_URL), mode="r|gz") as tar:
+    # unpacked by gzip, because tarfile's own "r|gz" can take a download that was cut off for a complete one
+    with tarfile.open(fileobj=gzip.GzipFile(fileobj=_open(_vulns_snapshot())), mode="r|") as tar:
         for member in tar:
             match = CVE_FILE.search(member.name)
             if not match:
@@ -89,7 +106,7 @@ def source_url(version):
 
 def _build_source(version):
     makefiles, kconfig, docs = {}, {}, {}
-    with tarfile.open(fileobj=_open(source_url(version)), mode="r|xz") as tar:
+    with tarfile.open(fileobj=lzma.LZMAFile(_open(source_url(version))), mode="r|") as tar:
         for member in tar:
             if not member.isfile():
                 continue
@@ -142,7 +159,10 @@ def load(version):
             pool.submit(_cached, "kev", _build_kev, MAX_AGE),
             pool.submit(_cached, "epss", _build_epss, MAX_AGE),
         ]
-        cves, source, kev, epss = [job.result() for job in jobs]
+        try:
+            cves, source, kev, epss = [job.result() for job in jobs]
+        except (OSError, EOFError, ValueError, RuntimeError, HTTPException, tarfile.TarError, lzma.LZMAError) as error:
+            raise DownloadError(f"{type(error).__name__}: {error}") from error
     return cves, source, set(kev), epss
 
 
@@ -153,4 +173,16 @@ def patch(dyads):
         return ""
     if not re.fullmatch(r"[0-9a-f]{12,40}", commit):
         raise ValueError(f"bad commit id {commit!r}")
-    return _cached(f"patch-{commit}", lambda: _open(PATCH_URL + commit).read(400_000).decode(errors="replace"))
+    name, start = f"patch-{commit}", f"From {commit}"
+
+    def download():
+        text = _open(PATCH_URL + commit).read(400_000).decode(errors="replace")
+        if not text.startswith(start):
+            raise ValueError("git.kernel.org sent something that is not this patch, perhaps a bot check")
+        return text
+
+    text = _cached(name, download)
+    if not text.startswith(start):  # saved before downloads were checked
+        (CACHE / f"{name}.json.gz").unlink()
+        text = _cached(name, download)
+    return text

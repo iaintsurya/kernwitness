@@ -18,16 +18,30 @@ On the laptop it was built on (kernel 7.3.6, 30 December 2026):
 
 ## Quick start
 
-You need Linux with KVM, [uv](https://docs.astral.sh/uv/), [virtme-ng](https://github.com/arighi/virtme-ng), strace, and a build of [kernmirror](https://github.com/iaintsurya/kernmirror) that has the `trace_kernel` tool.
+You need Linux on a [supported distro](#limits) and [uv](https://docs.astral.sh/uv/). No API key, root access or VM is needed for this:
 
 ```bash
-uv sync
-export KERNMIRROR=/path/to/kernmirror
-export GROQ_API_KEY=...          # free at console.groq.com
-uv run kernwitness scan          # writes out/report.html and out/openvex.json
+uv tool install git+https://github.com/iaintsurya/kernwitness
+kernwitness scan --no-ai         # writes out/report.html and out/openvex.json
 ```
 
-The first run downloads about 200 MB and takes several minutes. Later runs take seconds plus model time, and show which CVEs are new or gone since the last scan. On Groq's free plan, reviewing 40 CVEs takes about 25 minutes and can use up the daily quota; run the scan again to continue. Without an API key you still get the filters and the ranking.
+The first run downloads about 200 MB and then ranks the CVEs on your CPU; it took 9 minutes on the laptop above. Repeat runs take seconds until the CVE list changes (it is refreshed once a day), then the ranking is redone. Each run shows which CVEs are new or gone since the last scan. Files go into `out/` in the current folder.
+
+### Adding the AI review
+
+```bash
+export GROQ_API_KEY=...          # free at console.groq.com
+kernwitness scan
+```
+
+On Groq's free plan, reviewing 40 CVEs takes about 25 minutes and can use up the daily quota; run the scan again to continue.
+
+For the VM checks you also need KVM, [virtme-ng](https://github.com/arighi/virtme-ng), strace and [kernmirror](https://github.com/iaintsurya/kernmirror). Without them the review still runs, and each VM check is reported as inconclusive. You need kernmirror v0.1.5 or newer. With Go:
+
+```bash
+go install github.com/iaintsurya/kernmirror/cmd/kernmirror@v0.1.5
+export KERNMIRROR="$(go env GOPATH)/bin/kernmirror"
+```
 
 Any OpenAI-compatible model with strict JSON output works: set `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODEL`. The CVE text, its patch and kernel docs are sent to that provider, along with VM check results and the values of any kernel settings the agent asks about.
 
@@ -58,7 +72,7 @@ A prompt injection could still lower a CVE's priority, and so move it down the l
 
 ## Results
 
-Run `uv run kernwitness eval` to reproduce these.
+Run `uv run kernwitness eval` in a clone of this repository to reproduce these.
 
 | Part | Test | Result |
 |---|---|---|

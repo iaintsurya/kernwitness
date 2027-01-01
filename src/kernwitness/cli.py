@@ -3,6 +3,7 @@ import json
 import sys
 from pathlib import Path
 
+from .data import DownloadError
 from .filters import UnsupportedDistro
 
 
@@ -26,6 +27,8 @@ def main():
             result = pipeline.run(args.top, not args.no_ai, args.kernel)
         except UnsupportedDistro as error:
             sys.exit(f"Not supported: {error}")
+        except DownloadError as error:
+            sys.exit(f"Could not load the public CVE data ({error}). Check your connection and run the scan again.")
         previous = args.out / "scan.json"
         if previous.exists():
             result["changes"] = pipeline.changes(result["rows"], json.loads(previous.read_text()))

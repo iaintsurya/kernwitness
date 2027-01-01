@@ -68,6 +68,7 @@ def run(top=40, use_ai=True, kernel=None, say=print):
     say(f"{len(cves)} CVEs published, {len(rows)} in this version's range, {funnel[filters.NOT_BUILT]} not compiled in.")
 
     open_rows = [r for r in rows if r["state"] != filters.NOT_BUILT]
+    say("Ranking them by their text (can take 10 minutes or more the first time)...")
     exposure = exposures(cves, [r["id"] for r in open_rows])
     for row in open_rows:
         row["exposure"] = round(exposure.get(row["id"], 0.5), 2)
