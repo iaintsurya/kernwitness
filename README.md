@@ -36,10 +36,10 @@ kernwitness scan
 
 On Groq's free plan, reviewing 40 CVEs takes about 25 minutes and can use up the daily quota; run the scan again to continue.
 
-For the VM checks you also need KVM, [virtme-ng](https://github.com/arighi/virtme-ng), strace and [kernmirror](https://github.com/iaintsurya/kernmirror). Without them the review still runs, and each VM check is reported as inconclusive. The newest kernmirror release, v0.1.4, does not have the `trace_kernel` tool yet, so install it from the main branch with Go:
+For the VM checks you also need KVM, [virtme-ng](https://github.com/arighi/virtme-ng), strace and [kernmirror](https://github.com/iaintsurya/kernmirror). Without them the review still runs, and each VM check is reported as inconclusive. You need kernmirror v0.1.5 or newer. With Go:
 
 ```bash
-go install github.com/iaintsurya/kernmirror/cmd/kernmirror@master
+go install github.com/iaintsurya/kernmirror/cmd/kernmirror@v0.1.5
 export KERNMIRROR="$(go env GOPATH)/bin/kernmirror"
 ```
 
