@@ -85,6 +85,8 @@ class Build:
     """Maps a source file to how it ends up in this kernel, using Kbuild makefiles and .config."""
 
     RULE = re.compile(r"^\s*([\w-]+?)-(y|m|objs|\$\(CONFIG_(\w+)\))\s*[:+]?=\s*(.*)$", re.M)
+    # "$(obj)/i915-display/%.o: $(srctree)/drivers/gpu/drm/i915/display/%.c": one driver compiling another's files
+    SHARED = re.compile(r"^\$\(obj\)/(\S*)%\.o:\s*\$\(srctree\)/(\S*)%\.c\b", re.M)
 
     def __init__(self, makefiles, config, arch="x86_64"):
         self.makefiles = makefiles
@@ -101,6 +103,12 @@ class Build:
                 for name in right.split("#")[0].split():
                     objects.setdefault(name, []).append((target, kind, option))
         return index
+
+    @cached_property
+    def shared(self):
+        """[(start of a source path, start of the path it is also compiled under)]"""
+        return [(source, f"{directory}/{target}") for directory, text in self.makefiles.items()
+                for target, source in self.SHARED.findall(text)]
 
     def _object(self, directory, name, seen=(), options=None):
         """Set of 'n', 'y', '?' or module names. Empty when no rule mentions the object."""
@@ -125,6 +133,14 @@ class Build:
         return directory, posixpath.splitext(inside)[0] + ".o"
 
     def file_state(self, path, options=None):
+        found = self._own_state(path, options)
+        for source, target in self.shared:
+            if path.startswith(source) and path.endswith(".c"):
+                # only add where it is built: most files under `source` are not shared at all
+                found = found | (self._own_state(target + path[len(source):], options) - {"n", "?"})
+        return found
+
+    def _own_state(self, path, options):
         parts = path.split("/")
         if parts[0] == "arch" and self.arch_dir and len(parts) > 2 and parts[1] != self.arch_dir:
             return {"n"}

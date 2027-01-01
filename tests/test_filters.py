@@ -66,6 +66,25 @@ def test_file_state(build, path, state):
     assert build.file_state(path) == state
 
 
+@pytest.mark.parametrize("config, modules, state, where", [
+    ({"XE": "m", "XE_DISPLAY": "y"}, ["xe"], {"n", "xe"}, F.LOADED),             # the i915 driver is off, its file is in xe
+    ({"I915": "m", "XE": "m", "XE_DISPLAY": "y"}, ["xe"], {"i915", "xe"}, F.LOADED),
+    ({"I915": "m", "XE": "m"}, ["xe"], {"i915"}, F.NOT_LOADED),
+    ({"XE_DISPLAY": "y"}, [], {"n"}, F.NOT_BUILT),
+])
+def test_file_shared_with_another_driver(config, modules, state, where):
+    build = F.Build({
+        "": "obj-y += gpu/\n",
+        "gpu": "obj-$(CONFIG_I915) += i915/\nobj-$(CONFIG_XE) += xe/\n",
+        "gpu/i915": "i915-y += display/dp.o display/crt.o\nobj-$(CONFIG_I915) += i915.o\n",
+        "gpu/xe": "$(obj)/i915-display/%.o: $(srctree)/gpu/i915/display/%.c FORCE\n\t$(call cmd,cc)\n"
+                  "xe-$(CONFIG_XE_DISPLAY) += \\\n\ti915-display/dp.o\nobj-$(CONFIG_XE) += xe.o\n",
+    }, {"I915": "n", **config})
+    assert build.file_state("gpu/i915/display/dp.c") == state
+    assert F.classify(cve("gpu/i915/display/dp.c"), host(modules), build)[0] == where
+    assert "xe" not in build.file_state("gpu/i915/display/crt.c")  # xe does not use this one
+
+
 def host(modules=()):
     return F.Host("6.5.0", (6, 5, 0), "x86_64", {}, set(modules))
 
