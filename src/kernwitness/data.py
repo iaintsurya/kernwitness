@@ -4,6 +4,7 @@ import csv
 import gzip
 import io
 import json
+import lzma
 import os
 import posixpath
 import re
@@ -73,7 +74,8 @@ def _vulns_snapshot():
 
 def _build_cves():
     cves = {}
-    with tarfile.open(fileobj=_open(_vulns_snapshot()), mode="r|gz") as tar:
+    # unpacked by gzip, because tarfile's own "r|gz" can take a download that was cut off for a complete one
+    with tarfile.open(fileobj=gzip.GzipFile(fileobj=_open(_vulns_snapshot())), mode="r|") as tar:
         for member in tar:
             match = CVE_FILE.search(member.name)
             if not match:
@@ -98,7 +100,7 @@ def source_url(version):
 
 def _build_source(version):
     makefiles, kconfig, docs = {}, {}, {}
-    with tarfile.open(fileobj=_open(source_url(version)), mode="r|xz") as tar:
+    with tarfile.open(fileobj=lzma.LZMAFile(_open(source_url(version))), mode="r|") as tar:
         for member in tar:
             if not member.isfile():
                 continue

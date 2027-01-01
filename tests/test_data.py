@@ -66,3 +66,13 @@ def test_cve_list_is_downloaded_by_commit(monkeypatch):
     }
     monkeypatch.setattr(data, "_open", lambda url: io.BytesIO(pages.get(url, b"")))
     assert len(data._build_cves()) == 10_000
+
+
+def test_cut_off_cve_list_is_refused(monkeypatch):
+    whole, cut_off = cve_archive(10_600)  # the cut leaves more than the 10,000 records we insist on
+    monkeypatch.setattr(data, "_vulns_snapshot", lambda: "")
+    monkeypatch.setattr(data, "_open", lambda url: io.BytesIO(whole))
+    assert len(data._build_cves()) == 10_600
+    monkeypatch.setattr(data, "_open", lambda url: io.BytesIO(cut_off))
+    with pytest.raises(EOFError):
+        data._build_cves()
