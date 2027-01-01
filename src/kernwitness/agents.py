@@ -86,9 +86,13 @@ Another analyst made the assessment in <source id="finding">. Try to prove it wr
 Set agrees to false only if you can quote evidence against it. Give the priority you would assign and 1 to 3 quotes from sources other than "finding". Keep the objection under 60 words; use "" if you agree."""
 
 
+# variation selectors and blank letters: they show nothing, but Unicode does not class them as control or format
+BLANK = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]")
+
+
 def visible(text):
     """Drop invisible characters, which can hide instructions from a human reader."""
-    return "".join(c for c in text if c in "\n\t" or unicodedata.category(c) not in ("Cc", "Cf", "Co", "Cn"))
+    return "".join(c for c in BLANK.sub("", text) if c in "\n\t" or unicodedata.category(c) not in ("Cc", "Cf", "Co", "Cn"))
 
 
 def fence(sources):

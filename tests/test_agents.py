@@ -157,6 +157,16 @@ def test_invisible_instructions_are_removed():
     assert A.check_quotes([A.Quote(source="cve", text="lets a local user corrupt memory")], {"cve": text})
 
 
+@pytest.mark.parametrize("blank", ["\u034f", "\u115f", "\u180b", "\u2800", "\u3164", "\ufe0f", "\uffa0", "\U000e0100", "\U000e01ef"])
+def test_blank_letters_and_variation_selectors_are_removed(blank):
+    assert A.visible(f"lo{blank}cal") == "local"
+
+
+def test_readable_text_is_kept():
+    text = "naïve café 中文 हिन्दी العربية한국어 → x ≤ 3"
+    assert A.visible(text) == text
+
+
 def test_api_keys_never_reach_the_vm_tool(tmp_path, monkeypatch):
     fake = tmp_path / "kernmirror"
     fake.write_text('#!/bin/sh\nenv > "$(dirname "$0")/seen"\n')
