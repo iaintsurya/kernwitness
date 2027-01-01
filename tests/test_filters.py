@@ -106,3 +106,17 @@ def test_backporting_distros_are_refused(text, ok):
     else:
         with pytest.raises(F.UnsupportedDistro):
             F.check_distro(text)
+
+
+@pytest.mark.parametrize("release, ok", [
+    ("7.1.0-rc1-1-mainline", False),
+    ("7.1.0-0.rc3.20260101git.30.fc44", False),
+    ("7.3.6-arch1-1", True),
+    ("7.3.6-11-omarchy", True),
+])
+def test_release_candidates_are_refused(release, ok):
+    if ok:
+        F.check_release(release)
+    else:
+        with pytest.raises(F.UnsupportedDistro):
+            F.check_release(release)

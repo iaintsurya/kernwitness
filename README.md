@@ -79,6 +79,7 @@ The version check compares two outputs of the same kernel project tooling, so it
 ## Limits
 
 - Works on Arch, Fedora, Gentoo and NixOS families. It refuses Ubuntu, Debian and RHEL, which add fixes without changing the version number.
+- It refuses release-candidate kernels (such as 7.1-rc1), which may lack fixes counted as part of the final version.
 - Fixes your distro adds on its own are not detected, so some listed CVEs may already be fixed.
 - A module that isn't loaded can often be loaded on demand. Those CVEs rank lower but stay listed.
 - VM probes test the kernel. They don't see your hardware or your settings.

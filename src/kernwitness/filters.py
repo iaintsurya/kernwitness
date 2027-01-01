@@ -184,9 +184,16 @@ def check_distro(os_release):
         )
 
 
+def check_release(release):
+    # 7.1-rc1 reads as 7.1, so fixes that landed later in 7.1 would look installed
+    if re.search(r"[-.]rc\d", release):
+        raise UnsupportedDistro(f"{release} is a release candidate, which may lack fixes counted as part of the final version")
+
+
 def read_host():
     check_distro(Path("/etc/os-release").read_text())
     release = platform.release()
+    check_release(release)
     config_gz = Path("/proc/config.gz")
     if config_gz.exists():
         config = gzip.decompress(config_gz.read_bytes()).decode()
